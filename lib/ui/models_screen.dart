@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../comfy/comfy_client.dart';
 import '../comfy/model_store.dart';
+import 'model_info_screen.dart';
 
 /// Find new models on Hugging Face and download them onto the ComfyUI server.
 class _HfBrowse extends StatefulWidget {
@@ -49,6 +50,9 @@ class _HfBrowseState extends State<_HfBrowse> {
   }
 
   Future<void> _openRepo(RemoteRepo repo) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ModelInfoScreen(repo: repo.id)));
+    return;
+    // ignore: dead_code
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -423,7 +427,19 @@ class _CatalogTabState extends State<_CatalogTab> {
     final status = _running[m.filename];
     final installed = _installed(m);
     final req = requirementsFor(m);
+    final repo = hfRepoFrom('${m.raw['reference'] ?? ''}') ?? hfRepoFrom('${m.raw['url'] ?? ''}');
     return ListTile(
+      leading: IconButton(
+        tooltip: 'Model info',
+        icon: const Icon(Icons.info_outline),
+        onPressed: repo == null
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => ModelInfoScreen(repo: repo, title: m.name),
+                ),
+              ),
+      ),
       title: Text(m.name),
       subtitle: Text(
         [
