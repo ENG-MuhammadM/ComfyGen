@@ -54,6 +54,62 @@ class GalleryScreen extends StatefulWidget {
 
 class _GalleryScreenState extends State<GalleryScreen> {
   List<String> _items = _Cache.loadIndex();
+  Set<String> _pinned = {};
+  Set<String> _deleted = {};
+  Map<String, String> _ids = {};
+
+  List<String> get _shown {
+    final l = _items
+        .where((p) => !_deleted.contains(p))
+        .where(
+          (p) => _filter == 'All' || (_filter == 'Pinned' ? _pinned.contains(p) : (_filter == 'Videos') == _isVideo(p)),
+        )
+        .toList();
+    return [...l.where(_pinned.contains), ...l.where((p) => !_pinned.contains(p))];
+  }
+
+  Future<void> _tag(String path, String tag, {bool remove = false}) async {
+    final client = widget.controller.client;
+    final id = _ids[path];
+    if (client == null || id == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Not available: connect to the server (needs a recent ComfyUI).')));
+      return;
+    }
+    try {
+      await client.tagAsset(id, tag, remove: remove);
+      if (!mounted) return;
+      setState(() {
+        final set = tag == 'comfygen-pinned' ? _pinned : _deleted;
+        remove ? set.remove(path) : set.add(path);
+      });
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _change({String? pin, String? unpin, String? delete}) async {
+    if (pin != null) await _tag(pin, 'comfygen-pinned');
+    if (unpin != null) await _tag(unpin, 'comfygen-pinned', remove: true);
+    if (delete != null) await _tag(delete, 'comfygen-deleted');
+  }
+
+  Future<void> _confirmDelete(String path) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete from Gallery?'),
+        content: Text('${path.split('/').last} will be removed from the Gallery on every device.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await _change(delete: path);
+  }
+
   late String _filter = widget.pickImage ? 'Images' : 'All';
   bool _syncing = false;
   String? _error;
@@ -81,16 +137,32 @@ class _GalleryScreenState extends State<GalleryScreen> {
     setState(() => _syncing = true);
     try {
       final items = await client.listGenerated();
+      Map<String, (String, Set<String>)> assets = {};
+      try {
+        assets = await client.galleryAssets();
+      } catch (_) {} // older ComfyUI without the asset API: no pin/delete
       _Cache.saveIndex(items);
-      if (mounted) setState(() => (_items = items, _error = null));
+      if (mounted) {
+        setState(() {
+          _items = items;
+          _ids = {for (final e in assets.entries) e.key: e.value.$1};
+          _pinned = {
+            for (final e in assets.entries)
+              if (e.value.$2.contains('comfygen-pinned')) e.key,
+          };
+          _deleted = {
+            for (final e in assets.entries)
+              if (e.value.$2.contains('comfygen-deleted')) e.key,
+          };
+          _error = null;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = 'Server unreachable. Showing what was saved on this PC.');
     } finally {
       if (mounted) setState(() => _syncing = false);
     }
   }
-
-  List<String> get _shown => _items.where((p) => _filter == 'All' || (_filter == 'Videos') == _isVideo(p)).toList();
 
   Future<void> _open(int index) async {
     if (widget.pickImage) {
@@ -136,6 +208,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   ButtonSegment(value: 'All', label: Text('All')),
                   ButtonSegment(value: 'Images', label: Text('Images'), icon: Icon(Icons.image_outlined)),
                   ButtonSegment(value: 'Videos', label: Text('Videos'), icon: Icon(Icons.movie_outlined)),
+                  ButtonSegment(value: 'Pinned', label: Text('Pinned'), icon: Icon(Icons.push_pin_outlined)),
                 ],
                 selected: {_filter},
                 onSelectionChanged: (s) => setState(() => _filter = s.first),
@@ -155,9 +228,36 @@ class _GalleryScreenState extends State<GalleryScreen> {
                     itemCount: shown.length,
                     itemBuilder: (_, i) => InkWell(
                       onTap: () => _open(i),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: _Thumb(path: shown[i], controller: widget.controller),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: _Thumb(path: shown[i], controller: widget.controller),
+                          ),
+                          if (!widget.pickImage)
+                            Positioned(
+                              top: 2,
+                              right: 2,
+                              child: Row(
+                                children: [
+                                  IconButton.filledTonal(
+                                    tooltip: _pinned.contains(shown[i]) ? 'Unpin' : 'Pin',
+                                    iconSize: 18,
+                                    icon: Icon(_pinned.contains(shown[i]) ? Icons.push_pin : Icons.push_pin_outlined),
+                                    onPressed: () =>
+                                        _pinned.contains(shown[i]) ? _change(unpin: shown[i]) : _change(pin: shown[i]),
+                                  ),
+                                  IconButton.filledTonal(
+                                    tooltip: 'Delete',
+                                    iconSize: 18,
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () => _confirmDelete(shown[i]),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),

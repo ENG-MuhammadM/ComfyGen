@@ -362,6 +362,38 @@ class ComfyClient {
     return out.where(mine).toList();
   }
 
+  /// ComfyGen outputs from ComfyUI's asset list (shared with the Mac app).
+  /// Returns path -> (asset id, tags). Paths are relative to the output folder, with "/".
+  Future<Map<String, (String, Set<String>)>> galleryAssets() async {
+    final out = <String, (String, Set<String>)>{};
+    String? after;
+    for (var page = 0; page < 20; page++) {
+      final q = {'include_tags': 'output', 'name_contains': 'ComfyGen', 'limit': '500', 'after': ?after};
+      final j = await _getJson('/api/assets?${Uri(queryParameters: q).query}');
+      final list = (j is Map ? (j['assets'] ?? j['items'] ?? j['data']) : j) as List? ?? const [];
+      for (final a in list.whereType<Map>()) {
+        var p = '${a['loader_path'] ?? a['name'] ?? ''}'.replaceAll('\\', '/');
+        if (p.startsWith('output/')) p = p.substring(7);
+        if (p.isEmpty) continue;
+        out[p] = ('${a['id']}', {for (final t in a['tags'] as List? ?? const []) '$t'});
+      }
+      after = j is Map ? j['next_cursor'] as String? : null;
+      if (after == null || after.isEmpty) break;
+    }
+    return out;
+  }
+
+  /// Adds (or with [remove], removes) a tag on an asset: comfygen-pinned / comfygen-deleted.
+  Future<void> tagAsset(String id, String tag, {bool remove = false}) async {
+    final req = http.Request(remove ? 'DELETE' : 'POST', _api('/api/assets/$id/tags'))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({
+        'tags': [tag],
+      });
+    final res = await http.Response.fromStream(await _http.send(req)).timeout(_timeout);
+    if (res.statusCode >= 300) throw ComfyException('Server returned ${res.statusCode} for tag $tag');
+  }
+
   /// Downloads one file from the output folder.
   Future<Uint8List> outputFile(String path) async {
     final i = path.lastIndexOf('/');
