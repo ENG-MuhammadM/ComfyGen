@@ -287,6 +287,55 @@ class _CatalogTabState extends State<_CatalogTab> {
   String _category = categoryOrder.first;
   final _running = <String, String>{}; // filename -> status text
   final _polls = <Timer>[];
+  final _order = <String>[]; // queued filenames, Manager runs them one at a time
+  final _names = <String, String>{};
+  final _pct = <String, double>{};
+  Timer? _logPoll;
+
+  /// Manager doesn't report progress, so read the percentage from the server log.
+  void _startLogPoll() {
+    _logPoll ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+      final active = _order.where((f) => _running.containsKey(f) && !_running[f]!.startsWith('Failed'));
+      if (active.isEmpty) {
+        _logPoll?.cancel();
+        _logPoll = null;
+        return;
+      }
+      final current = active.first;
+      try {
+        final raw = await widget.controller.client!.getJson('/internal/logs/raw');
+        final entries = (raw is Map ? raw['entries'] as List? : null) ?? const [];
+        final tail = entries.skip(entries.length > 80 ? entries.length - 80 : 0).map((e) => '${(e as Map)['m']}');
+        final text = tail.join('\n');
+        // Only trust percentages logged after this file was mentioned, when it is.
+        final at = text.lastIndexOf(current);
+        final scope = at >= 0 ? text.substring(at) : text;
+        final m = RegExp(r'(\d{1,3}(?:\.\d+)?)\s*%').allMatches(scope).lastOrNull;
+        if (m != null && mounted) {
+          setState(() => _pct[current] = (double.parse(m.group(1)!) / 100).clamp(0.0, 1.0));
+        }
+      } catch (_) {}
+    });
+  }
+
+  /// null = waiting, -1 = running without a percentage, else 0..1.
+  double? _progressOf(String f) {
+    final active = _order.where((x) => _running.containsKey(x) && !_running[x]!.startsWith('Failed')).toList();
+    if (active.isEmpty || active.first != f) return null;
+    return _pct[f] ?? -1;
+  }
+
+  Widget _bar(String f) {
+    final p = _progressOf(f);
+    if (p == null) return const Text('Waiting');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: 140, child: LinearProgressIndicator(value: p < 0 ? null : p)),
+        if (p >= 0) Padding(padding: const EdgeInsets.only(left: 6), child: Text('${(p * 100).round()}%')),
+      ],
+    );
+  }
 
   @override
   void initState() {
@@ -302,6 +351,7 @@ class _CatalogTabState extends State<_CatalogTab> {
     for (final t in _polls) {
       t.cancel();
     }
+    _logPoll?.cancel();
     super.dispose();
   }
 
@@ -391,7 +441,15 @@ class _CatalogTabState extends State<_CatalogTab> {
     final dl = ServerDownloader(client);
     try {
       final uiId = await dl.download(m);
-      setState(() => _running[m.filename] = 'Downloading on server…');
+      setState(() {
+        _running[m.filename] = 'Downloading on server…';
+        _order
+          ..remove(m.filename)
+          ..add(m.filename);
+        _names[m.filename] = m.name;
+        _pct.remove(m.filename);
+      });
+      _startLogPoll();
       _polls.add(
         Timer.periodic(const Duration(seconds: 4), (t) async {
           try {
@@ -400,7 +458,10 @@ class _CatalogTabState extends State<_CatalogTab> {
             t.cancel();
             if (r == 'success') {
               await widget.controller.connect();
-              setState(() => _running.remove(m.filename));
+              setState(() {
+                _running.remove(m.filename);
+                _order.remove(m.filename);
+              });
               _toast('${m.name} is on your server. Model list refreshed.');
             } else {
               setState(() => _running[m.filename] = 'Failed: ${friendlyDownloadError(r)}');
@@ -436,6 +497,18 @@ class _CatalogTabState extends State<_CatalogTab> {
         constraints: const BoxConstraints(maxWidth: 960),
         child: Column(
           children: [
+            for (final f in _order.where((x) => _running.containsKey(x) && !_running[x]!.startsWith('Failed')).take(4))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    const Icon(Icons.downloading, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(_names[f] ?? f, overflow: TextOverflow.ellipsis)),
+                    _bar(f),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: TextField(
@@ -520,7 +593,7 @@ class _CatalogTabState extends State<_CatalogTab> {
       trailing: installed
           ? const Chip(label: Text('On server'), avatar: Icon(Icons.check, size: 16))
           : status != null && !status.startsWith('Failed')
-          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+          ? _bar(m.filename)
           : FilledButton.tonalIcon(
               onPressed: () => _download(m),
               icon: const Icon(Icons.download),
