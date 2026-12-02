@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
 
 import 'app_controller.dart';
 import 'ui/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
   final controller = AppController();
   await controller.load();
   runApp(ComfyGenApp(controller: controller));

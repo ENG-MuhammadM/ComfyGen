@@ -10,12 +10,20 @@ String _mimeFor(String filename) => filename.toLowerCase().endsWith('.webp')
     ? 'image/webp'
     : filename.toLowerCase().endsWith('.jpg')
     ? 'image/jpeg'
+    : filename.toLowerCase().endsWith('.mp4')
+    ? 'video/mp4'
     : 'image/png';
 
 /// Saves to Photos on iPhone/iPad, or asks for a location on desktop.
 /// Returns a short message for the user, or null if cancelled.
 Future<String?> saveImage(Uint8List bytes, String filename) async {
   if (Platform.isIOS || Platform.isAndroid) {
+    if (RegExp(r'\.(mp4|webm|mov)$').hasMatch(filename)) {
+      final f = File('${Directory.systemTemp.path}/$filename');
+      await f.writeAsBytes(bytes);
+      await Gal.putVideo(f.path);
+      return 'Saved to Photos';
+    }
     if (!await Gal.hasPermission() && !await Gal.requestPermission()) {
       return 'Allow photo access in Settings to save images.';
     }
@@ -25,7 +33,7 @@ Future<String?> saveImage(Uint8List bytes, String filename) async {
   final location = await getSaveLocation(
     suggestedName: filename,
     acceptedTypeGroups: const [
-      XTypeGroup(label: 'Images', extensions: ['png', 'jpg', 'webp']),
+      XTypeGroup(label: 'Images and videos', extensions: ['png', 'jpg', 'webp', 'mp4', 'webm']),
     ],
   );
   if (location == null) return null;

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'workflow.dart';
 
@@ -15,7 +16,21 @@ class Recipe {
     this.stepsAt = const [],
     this.cfgAt = const [],
     this.negativeAt,
+    this.video = false,
+    this.megapixels = 1.0,
+    this.lengthAt,
+    this.lengthFor,
   });
+
+  /// True for text-to-video recipes.
+  final bool video;
+
+  /// Default picture size in megapixels.
+  final double megapixels;
+
+  /// "node.input" holding the frame count, and how to turn seconds into frames.
+  final String? lengthAt;
+  final int Function(double seconds)? lengthFor;
 
   final String id;
   final String label;
@@ -40,19 +55,18 @@ class Recipe {
     int? steps,
     double? cfg,
     int? seed,
+    double seconds = 3,
+    double? megapixels,
   }) {
     final wf = patchCustomWorkflow(jsonDecode(json) as Map<String, dynamic>, prompt: prompt, seed: seed);
-    final (w, h) = switch (aspect) {
-      AspectChoice.square => (1024, 1024),
-      AspectChoice.portrait => (832, 1216),
-      AspectChoice.landscape => (1216, 832),
-    };
+    final (w, h) = aspect.size(megapixels ?? this.megapixels);
     for (final node in wf.values) {
       final inputs = (node as Map)['inputs'] as Map;
       if (inputs['width'] is num) inputs['width'] = w;
       if (inputs['height'] is num) inputs['height'] = h;
       if (inputs['resolution'] is num) inputs['resolution'] = w > h ? w : h;
       if (node['class_type'] == 'SaveImage') inputs['filename_prefix'] = 'ComfyGen';
+      if (node['class_type'] == 'SaveVideo') inputs['filename_prefix'] = 'video/ComfyGen';
     }
     void set(List<String> at, Object value) {
       for (final p in at) {
@@ -63,6 +77,7 @@ class Recipe {
 
     set(stepsAt, steps ?? this.steps);
     set(cfgAt, cfg ?? this.cfg);
+    if (lengthAt != null && lengthFor != null) set([lengthAt!], lengthFor!(seconds));
     if (negativeAt != null && negative.trim().isNotEmpty) set([negativeAt!], negative);
     return wf;
   }
@@ -186,6 +201,60 @@ const recipes = <Recipe>[
     negativeAt: '6.text',
     json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"moss_image_sft_int8_convrot.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen3.5_9b_w4a8_gptq.safetensors","type":"moss_image","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"flux2-vae_small.safetensors"}},"4":{"class_type":"SkipLayerGuidanceDiTSimple","inputs":{"model":["1",0],"double_layers":"","single_layers":"22","start_percent":0.0,"end_percent":0.5}},"5":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"6":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":"nsfw, worst quality, bad anatomy, watermark, jpeg artifact"}},"7":{"class_type":"EmptyFlux2LatentImage","inputs":{"width":1024,"height":1024,"batch_size":1}},"8":{"class_type":"KSampler","inputs":{"model":["4",0],"seed":42,"steps":25,"cfg":2.5,"sampler_name":"er_sde","scheduler":"simple","positive":["5",0],"negative":["6",0],"latent_image":["7",0],"denoise":1.0}},"90":{"class_type":"VAEDecode","inputs":{"samples":["8",0],"vae":["3",0]}},"91":{"class_type":"SaveImage","inputs":{"images":["90",0],"filename_prefix":"ComfyGen"}}}',
   ),
+  Recipe(
+    id: 'minimax_h3_video_turbo',
+    label: 'MiniMax H3 Video Turbo  ·  fast, with sound',
+    video: true,
+    requires: [
+      'unet:minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+      'clip:qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
+      'vae:minimax_h3_video_vae_int8_convrot.safetensors',
+      'vae:minimax_h3_audio_vae_fp32.safetensors',
+      'lora:minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors',
+    ],
+    steps: 8,
+    cfg: 1.0,
+    stepsAt: ['9.steps'],
+    megapixels: 0.4,
+    lengthAt: '5.length',
+    lengthFor: minimaxFrames,
+    json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"minimax_h3_fl2va_pruned_int8_convrot.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors","type":"minimax","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"minimax_h3_video_vae_int8_convrot.safetensors"}},"4":{"class_type":"VAELoader","inputs":{"vae_name":"minimax_h3_audio_vae_fp32.safetensors"}},"5":{"class_type":"MiniMaxH3ImageToVideo","inputs":{"clip":["2",0],"vae":["3",0],"prompt":"","width":832,"height":480,"length":56}},"6":{"class_type":"LoraLoaderModelOnly","inputs":{"model":["1",0],"lora_name":"minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors","strength_model":1.0}},"7":{"class_type":"BasicGuider","inputs":{"model":["6",0],"conditioning":["5",0]}},"8":{"class_type":"KSamplerSelect","inputs":{"sampler_name":"res_multistep"}},"9":{"class_type":"BasicScheduler","inputs":{"model":["6",0],"scheduler":"simple","steps":8,"denoise":1.0}},"10":{"class_type":"RandomNoise","inputs":{"noise_seed":42}},"11":{"class_type":"SamplerCustomAdvanced","inputs":{"noise":["10",0],"guider":["7",0],"sampler":["8",0],"sigmas":["9",0],"latent_image":["5",1]}},"12":{"class_type":"VAEDecode","inputs":{"samples":["11",0],"vae":["3",0]}},"13":{"class_type":"VAEDecodeAudio","inputs":{"samples":["11",0],"vae":["4",0]}},"90":{"class_type":"CreateVideo","inputs":{"images":["12",0],"fps":24.0,"bit_depth":"auto","color_space":"sRGB","chroma_subsampling":"auto","codec":"auto","audio":["13",0]}},"91":{"class_type":"SaveVideo","inputs":{"video":["90",0],"filename_prefix":"video/ComfyGen","format":"auto","format.codec":"auto","codec":"auto"}}}',
+  ),
+  Recipe(
+    id: 'minimax_h3_video',
+    label: 'MiniMax H3 Video  ·  best quality, with sound',
+    video: true,
+    requires: [
+      'unet:minimax_h3_fl2va_pruned_int8_convrot.safetensors',
+      'clip:qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors',
+      'vae:minimax_h3_video_vae_int8_convrot.safetensors',
+      'vae:minimax_h3_audio_vae_fp32.safetensors',
+    ],
+    steps: 20,
+    cfg: 1.0,
+    stepsAt: ['9.steps'],
+    megapixels: 0.4,
+    lengthAt: '5.length',
+    lengthFor: minimaxFrames,
+    json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"minimax_h3_fl2va_pruned_int8_convrot.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors","type":"minimax","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"minimax_h3_video_vae_int8_convrot.safetensors"}},"4":{"class_type":"VAELoader","inputs":{"vae_name":"minimax_h3_audio_vae_fp32.safetensors"}},"5":{"class_type":"MiniMaxH3ImageToVideo","inputs":{"clip":["2",0],"vae":["3",0],"prompt":"","width":832,"height":480,"length":56}},"7":{"class_type":"BasicGuider","inputs":{"model":["1",0],"conditioning":["5",0]}},"8":{"class_type":"KSamplerSelect","inputs":{"sampler_name":"res_multistep"}},"9":{"class_type":"BasicScheduler","inputs":{"model":["1",0],"scheduler":"simple","steps":20,"denoise":1.0}},"10":{"class_type":"RandomNoise","inputs":{"noise_seed":42}},"11":{"class_type":"SamplerCustomAdvanced","inputs":{"noise":["10",0],"guider":["7",0],"sampler":["8",0],"sigmas":["9",0],"latent_image":["5",1]}},"12":{"class_type":"VAEDecode","inputs":{"samples":["11",0],"vae":["3",0]}},"13":{"class_type":"VAEDecodeAudio","inputs":{"samples":["11",0],"vae":["4",0]}},"90":{"class_type":"CreateVideo","inputs":{"images":["12",0],"fps":24.0,"bit_depth":"auto","color_space":"sRGB","chroma_subsampling":"auto","codec":"auto","audio":["13",0]}},"91":{"class_type":"SaveVideo","inputs":{"video":["90",0],"filename_prefix":"video/ComfyGen","format":"auto","format.codec":"auto","codec":"auto"}}}',
+  ),
+  Recipe(
+    id: 'ltxv_2b',
+    label: 'LTX Video 2B  ·  fastest, no sound',
+    video: true,
+    requires: [
+      'unet:ltxv-2b-0.9.8-distilled-fp8.safetensors',
+      'clip:t5xxl_fp8_e4m3fn_scaled.safetensors',
+      'vae:LTXV-13B-0.9.8-distilled-VAE.safetensors',
+    ],
+    steps: 8,
+    cfg: 1.0,
+    negativeAt: '5.text',
+    megapixels: 0.4,
+    lengthAt: '7.length',
+    lengthFor: ltxvFrames,
+    json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"ltxv-2b-0.9.8-distilled-fp8.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"t5xxl_fp8_e4m3fn_scaled.safetensors","type":"ltxv","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"LTXV-13B-0.9.8-distilled-VAE.safetensors"}},"4":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"5":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":"low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly"}},"6":{"class_type":"LTXVConditioning","inputs":{"positive":["4",0],"negative":["5",0],"frame_rate":24.0}},"7":{"class_type":"EmptyLTXVLatentVideo","inputs":{"width":768,"height":512,"length":65,"batch_size":1}},"8":{"class_type":"KSamplerSelect","inputs":{"sampler_name":"euler"}},"9":{"class_type":"ManualSigmas","inputs":{"sigmas":"1.0, 0.9937, 0.9875, 0.9812, 0.975, 0.9094, 0.725, 0.4219, 0.0"}},"10":{"class_type":"SamplerCustom","inputs":{"model":["1",0],"add_noise":true,"noise_seed":42,"cfg":1.0,"positive":["6",0],"negative":["6",1],"sampler":["8",0],"sigmas":["9",0],"latent_image":["7",0]}},"11":{"class_type":"VAEDecode","inputs":{"samples":["10",0],"vae":["3",0]}},"90":{"class_type":"CreateVideo","inputs":{"images":["11",0],"fps":24.0,"bit_depth":"auto","color_space":"sRGB","chroma_subsampling":"auto","codec":"auto"}},"91":{"class_type":"SaveVideo","inputs":{"video":["90",0],"filename_prefix":"video/ComfyGen","format":"auto","format.codec":"auto","codec":"auto"}}}',
+  ),
 ];
 
 Recipe? recipeFor(String modelId) {
@@ -194,3 +263,12 @@ Recipe? recipeFor(String modelId) {
   }
   return null;
 }
+
+/// MiniMax H3 frame count rule (from its ComfyUI template), 24 fps.
+int minimaxFrames(double seconds) {
+  final f = max(5, (seconds * 24).round());
+  return f + (5 - f % 17) % 17;
+}
+
+/// LTX Video wants 8n+1 frames, 24 fps.
+int ltxvFrames(double seconds) => (seconds * 24 / 8).round() * 8 + 1;

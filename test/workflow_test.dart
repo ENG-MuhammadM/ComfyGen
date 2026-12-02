@@ -54,15 +54,15 @@ void main() {
       GenerationRequest(
         checkpoint: 'sd_xl_base_1.0.safetensors',
         prompt: 'a cat',
-        aspect: AspectChoice.portrait,
+        aspect: AspectChoice.portraitStandard,
         seed: 42,
       ),
       samplers: ['euler'],
       schedulers: ['normal', 'karras'],
     );
     expect(wf['6']['inputs']['text'], 'a cat');
-    expect(wf['5']['inputs']['width'], 832);
-    expect(wf['5']['inputs']['height'], 1216);
+    expect(wf['5']['inputs']['width'], 896);
+    expect(wf['5']['inputs']['height'], 1152);
     expect(wf['3']['inputs']['sampler_name'], 'euler');
     expect(wf['3']['inputs']['scheduler'], 'karras');
     expect(wf['3']['inputs']['seed'], 42);
@@ -208,7 +208,7 @@ void main() {
       final wf = r.build(
         prompt: 'a fox',
         negative: 'blurry',
-        aspect: AspectChoice.portrait,
+        aspect: AspectChoice.portraitStandard,
         steps: 9,
         cfg: 2.0,
         seed: 7,
@@ -216,7 +216,8 @@ void main() {
       final text = findPositiveTextNode(wf)!;
       final ins = wf[text]['inputs'] as Map;
       expect(ins['text'] ?? ins['prompt'], 'a fox', reason: r.id);
-      expect(jsonEncode(wf).contains('"width":832'), isTrue, reason: r.id);
+      final (w, _) = AspectChoice.portraitStandard.size(r.megapixels);
+      expect(jsonEncode(wf).contains('"width":$w'), isTrue, reason: r.id);
       expect(jsonEncode(wf).contains('"seed":7') || jsonEncode(wf).contains('"noise_seed":7'), isTrue, reason: r.id);
       for (final at in r.stepsAt) {
         final [n, k] = at.split('.');
@@ -227,6 +228,13 @@ void main() {
         expect(wf[n]['inputs'][k], 'blurry', reason: r.id);
       }
     }
+  });
+
+  test('aspect sizes and video frame rules', () {
+    expect(AspectChoice.square.size(1), (1024, 1024));
+    expect(AspectChoice.widescreen.size(1), (1376, 768));
+    expect(minimaxFrames(2.33), 56);
+    expect(ltxvFrames(2.7), 65);
   });
 
   test('recipe availability checks server files', () {

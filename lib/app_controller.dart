@@ -21,6 +21,7 @@ class GeneratedImage {
   });
   final int? seed;
   final Uint8List bytes;
+  bool get isVideo => RegExp(r'\.(mp4|webm|mov|mkv)$', caseSensitive: false).hasMatch(filename);
   final String prompt;
   final String filename;
   final DateTime createdAt;
@@ -43,13 +44,20 @@ class AppController extends ChangeNotifier {
   bool fixedSeed = false;
   int seedValue = 42;
   double sidePanelWidth = 400;
+  bool videoMode = false;
+  double? megapixels; // null = model default
+  double videoSeconds = 3;
+  String? _imageModel;
+  String? _videoModel;
 
   // Connection
   ComfyClient? _client;
   ConnectionStatus status = ConnectionStatus.notConfigured;
   String? connectionError;
   ServerInfo? serverInfo;
-  List<String> checkpoints = const [];
+  List<String> checkpoints = const []; // models for the current mode
+  List<String> imageModels = const [];
+  List<String> videoModels = const [];
   ServerAssets assets = const ServerAssets();
   String vae = 'auto';
   List<String> samplers = const [];
@@ -67,7 +75,12 @@ class AppController extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     serverAddress = _prefs.getString('server') ?? '';
-    checkpoint = _prefs.getString('checkpoint');
+    _imageModel = _prefs.getString('checkpoint');
+    _videoModel = _prefs.getString('videoModel');
+    videoMode = _prefs.getBool('videoMode') ?? false;
+    megapixels = _prefs.getDouble('megapixels');
+    videoSeconds = _prefs.getDouble('videoSeconds') ?? 3;
+    checkpoint = videoMode ? _videoModel : _imageModel;
     aspect = AspectChoice.values[(_prefs.getInt('aspect') ?? 0).clamp(0, AspectChoice.values.length - 1)];
     negativePrompt = _prefs.getString('negative') ?? '';
     stepsOverride = _prefs.getInt('steps');
@@ -88,6 +101,13 @@ class AppController extends ChangeNotifier {
       return ModelPreset(family: r.label, baseSize: 1024, steps: r.steps, cfg: r.cfg, sampler: '', scheduler: '');
     }
     return _classicPreset;
+  }
+
+  /// Width × height the next job will use.
+  (int, int) get outputSize {
+    final r = checkpoint == null ? null : recipeFor(checkpoint!);
+    if (r != null) return aspect.size(megapixels ?? r.megapixels);
+    return (preset ?? ModelPreset.forCheckpoint('')).sizeFor(aspect, megapixels);
   }
 
   bool get usingRecipe => checkpoint != null && recipeFor(checkpoint!) != null;
@@ -141,12 +161,11 @@ class AppController extends ChangeNotifier {
           .where((u) => u.toLowerCase().contains('flux1') && !used.contains(u))
           .map((u) => '$unetPrefix$u');
       // Tested recipes first, then any classic checkpoints.
-      checkpoints = [...ready.map((r) => r.modelId), ...usable, ...fluxUnets];
+      imageModels = [...ready.where((r) => !r.video).map((r) => r.modelId), ...usable, ...fluxUnets];
+      videoModels = ready.where((r) => r.video).map((r) => r.modelId).toList();
+      _applyMode();
       samplers = results[1];
       schedulers = results[2];
-      if (checkpoint == null || !checkpoints.contains(checkpoint)) {
-        checkpoint = checkpoints.isEmpty ? null : checkpoints.first;
-      }
       _client = client;
       status = ConnectionStatus.connected;
       notifyListeners();
@@ -161,8 +180,42 @@ class AppController extends ChangeNotifier {
 
   void setCheckpoint(String? value) {
     checkpoint = value;
-    if (value != null) _prefs.setString('checkpoint', value);
+    if (value != null) {
+      if (videoMode) {
+        _videoModel = value;
+        _prefs.setString('videoModel', value);
+      } else {
+        _imageModel = value;
+        _prefs.setString('checkpoint', value);
+      }
+    }
     notifyListeners();
+  }
+
+  void _applyMode() {
+    checkpoints = videoMode ? videoModels : imageModels;
+    final wanted = videoMode ? _videoModel : _imageModel;
+    checkpoint = wanted != null && checkpoints.contains(wanted)
+        ? wanted
+        : (checkpoints.isEmpty ? null : checkpoints.first);
+  }
+
+  void setVideoMode(bool video) {
+    videoMode = video;
+    _prefs.setBool('videoMode', video);
+    _applyMode();
+    notifyListeners();
+  }
+
+  void setMegapixels(double? mp) {
+    megapixels = mp;
+    mp == null ? _prefs.remove('megapixels') : _prefs.setDouble('megapixels', mp);
+    notifyListeners();
+  }
+
+  void setVideoSeconds(double s) {
+    videoSeconds = s.clamp(1, 20);
+    _prefs.setDouble('videoSeconds', videoSeconds);
   }
 
   void setSeedMode({required bool fixed, int? value}) {
@@ -237,7 +290,7 @@ class AppController extends ChangeNotifier {
   }
 
   bool get canGenerate =>
-      status == ConnectionStatus.connected && !generating && (useCustomWorkflow || checkpoint != null);
+      status == ConnectionStatus.connected && !generating && ((useCustomWorkflow && !videoMode) || checkpoint != null);
 
   Future<void> generate(String prompt) async {
     final client = _client;
@@ -262,7 +315,7 @@ class AppController extends ChangeNotifier {
     try {
       final Map<String, dynamic> workflow;
       final recipe = checkpoint == null ? null : recipeFor(checkpoint!);
-      if (!useCustomWorkflow && recipe != null) {
+      if ((videoMode || !useCustomWorkflow) && recipe != null) {
         workflow = recipe.build(
           prompt: prompt,
           negative: negativePrompt,
@@ -270,6 +323,8 @@ class AppController extends ChangeNotifier {
           steps: stepsOverride,
           cfg: cfgOverride,
           seed: seed,
+          seconds: videoSeconds,
+          megapixels: megapixels,
         );
       } else if (useCustomWorkflow) {
         workflow = patchCustomWorkflow(
@@ -288,6 +343,7 @@ class AppController extends ChangeNotifier {
             cfg: cfgOverride,
             vae: vae,
             seed: seed,
+            megapixels: megapixels,
           ),
           samplers: samplers,
           schedulers: schedulers,

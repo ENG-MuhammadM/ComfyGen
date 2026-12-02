@@ -5,14 +5,30 @@ import 'recipes.dart' show recipes;
 Iterable<(String, String)> get recipesForLabel => recipes.map((r) => (r.modelId, r.label));
 
 /// Picture shape offered in the UI.
-enum AspectChoice { square, portrait, landscape }
+/// Aspect ratios, like ComfyUI's Resolution Selector.
+enum AspectChoice {
+  square(1, 1, '1:1 (Square)'),
+  portraitPhoto(2, 3, '2:3 (Portrait Photo)'),
+  photo(3, 2, '3:2 (Photo)'),
+  portraitStandard(3, 4, '3:4 (Portrait Standard)'),
+  standard(4, 3, '4:3 (Standard)'),
+  portraitWide(9, 16, '9:16 (Portrait Widescreen)'),
+  widescreen(16, 9, '16:9 (Widescreen)'),
+  ultrawide(21, 9, '21:9 (Ultrawide)');
 
-extension AspectChoiceLabel on AspectChoice {
-  String get label => switch (this) {
-    AspectChoice.square => 'Square',
-    AspectChoice.portrait => 'Tall',
-    AspectChoice.landscape => 'Wide',
-  };
+  const AspectChoice(this.w, this.h, this.label);
+  final int w;
+  final int h;
+  final String label;
+
+  /// Width and height for [megapixels], rounded to [multiple].
+  (int, int) size(double megapixels, {int multiple = 32}) {
+    final pixels = megapixels * 1024 * 1024;
+    final width = sqrt(pixels * w / h);
+    final height = width * h / w;
+    int round(double v) => max(multiple, (v / multiple).round() * multiple);
+    return (round(width), round(height));
+  }
 }
 
 /// Sensible sampler settings for a model family, guessed from its file name.
@@ -34,20 +50,8 @@ class ModelPreset {
   final String scheduler;
 
   /// Width and height for the chosen shape (multiples of 64).
-  (int, int) sizeFor(AspectChoice aspect) {
-    if (baseSize >= 1024) {
-      return switch (aspect) {
-        AspectChoice.square => (1024, 1024),
-        AspectChoice.portrait => (832, 1216),
-        AspectChoice.landscape => (1216, 832),
-      };
-    }
-    return switch (aspect) {
-      AspectChoice.square => (512, 512),
-      AspectChoice.portrait => (512, 768),
-      AspectChoice.landscape => (768, 512),
-    };
-  }
+  (int, int) sizeFor(AspectChoice aspect, [double? megapixels]) =>
+      aspect.size(megapixels ?? baseSize * baseSize / (1024 * 1024), multiple: 64);
 
   static ModelPreset forCheckpoint(String name) {
     final n = name.toLowerCase();
@@ -113,6 +117,7 @@ class GenerationRequest {
     required this.prompt,
     this.negative = '',
     this.aspect = AspectChoice.square,
+    this.megapixels,
     this.steps,
     this.cfg,
     int? seed,
@@ -124,6 +129,7 @@ class GenerationRequest {
   final String prompt;
   final String negative;
   final AspectChoice aspect;
+  final double? megapixels;
   final int? steps; // null = preset default
   final double? cfg; // null = preset default
   final int seed;
@@ -196,7 +202,7 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
     return _buildFluxUnet(r, samplers: samplers, schedulers: schedulers, assets: assets);
   }
   final preset = ModelPreset.forCheckpoint(r.checkpoint);
-  final (w, h) = preset.sizeFor(r.aspect);
+  final (w, h) = preset.sizeFor(r.aspect, r.megapixels);
   final vaeFile = resolveVae(r, preset, assets.vaes);
 
   String pick(String wanted, List<String> available, String fallback) {
@@ -274,7 +280,7 @@ Map<String, dynamic> _buildFluxUnet(
 }) {
   final unet = r.checkpoint.substring(unetPrefix.length);
   final preset = ModelPreset.forCheckpoint(unet.toLowerCase().contains('flux') ? unet : 'flux $unet');
-  final (w, h) = preset.sizeFor(r.aspect);
+  final (w, h) = preset.sizeFor(r.aspect, r.megapixels);
   final clipL = _find(assets.textEncoders, ['clip_l']);
   final t5 = _find(assets.textEncoders, ['t5xxl_fp8', 't5xxl', 't5']);
   final vae = r.vae != 'auto' && r.vae != 'builtin' && assets.vaes.contains(r.vae)

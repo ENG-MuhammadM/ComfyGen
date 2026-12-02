@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../comfy/workflow.dart';
 import 'save_image.dart';
+import 'video_view.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -148,6 +149,17 @@ class _HomeScreenState extends State<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (c.videoModels.isNotEmpty) ...[
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: false, label: Text('Image'), icon: Icon(Icons.image_outlined)),
+              ButtonSegment(value: true, label: Text('Video'), icon: Icon(Icons.movie_outlined)),
+            ],
+            selected: {c.videoMode},
+            onSelectionChanged: c.generating ? null : (v) => c.setVideoMode(v.first),
+          ),
+          const SizedBox(height: 12),
+        ],
         TextField(
           controller: _prompt,
           minLines: 2,
@@ -155,7 +167,9 @@ class _HomeScreenState extends State<HomeScreen> {
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(
             border: const OutlineInputBorder(),
-            hintText: 'Describe the image… e.g. a cozy cabin in snowy mountains at sunset',
+            hintText: c.videoMode
+                ? 'Describe the video… e.g. a red fox running through snow, cinematic'
+                : 'Describe the image… e.g. a cozy cabin in snowy mountains at sunset',
             suffixIcon: _prompt.text.isEmpty
                 ? null
                 : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_prompt.clear)),
@@ -163,7 +177,7 @@ class _HomeScreenState extends State<HomeScreen> {
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),
-        if (!c.useCustomWorkflow && c.checkpoints.isNotEmpty) ...[
+        if ((c.videoMode || !c.useCustomWorkflow) && c.checkpoints.isNotEmpty) ...[
           DropdownButtonFormField<String>(
             isExpanded: true,
             key: ValueKey('model-${c.checkpoint}-${c.checkpoints.length}'),
@@ -184,16 +198,69 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const SizedBox(height: 12),
         ],
-        if (!c.useCustomWorkflow) ...[
-          SegmentedButton<AspectChoice>(
-            showSelectedIcon: false,
-            segments: [
-              for (final a in AspectChoice.values)
-                ButtonSegment(value: a, label: Text(a.label), icon: Icon(_aspectIcon(a))),
+        if (c.videoMode || !c.useCustomWorkflow) ...[
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<AspectChoice>(
+                  isExpanded: true,
+                  key: ValueKey('aspect-${c.aspect}'),
+                  initialValue: c.aspect,
+                  decoration: const InputDecoration(labelText: 'Aspect ratio', border: OutlineInputBorder()),
+                  items: [
+                    for (final a in AspectChoice.values)
+                      DropdownMenuItem(
+                        value: a,
+                        child: Text(a.label, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (a) => c.setAspect(a ?? AspectChoice.square),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<double?>(
+                  isExpanded: true,
+                  key: ValueKey('mp-${c.megapixels}'),
+                  initialValue: c.megapixels,
+                  decoration: const InputDecoration(labelText: 'Megapixels', border: OutlineInputBorder()),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('Auto')),
+                    for (final mp in c.videoMode ? const [0.25, 0.4, 0.6, 0.9] : const [0.5, 1.0, 1.5, 2.0, 4.0])
+                      DropdownMenuItem(value: mp, child: Text('$mp MP')),
+                  ],
+                  onChanged: c.setMegapixels,
+                ),
+              ),
             ],
-            selected: {c.aspect},
-            onSelectionChanged: (s) => c.setAspect(s.first),
           ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, left: 4),
+            child: Text(() {
+              final (w, h) = c.outputSize;
+              return 'Final resolution: $w × $h px';
+            }(), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
+          ),
+          if (c.videoMode) ...[
+            const SizedBox(height: 12),
+            TextFormField(
+              key: ValueKey('secs-${c.checkpoint}'),
+              initialValue: c.videoSeconds.toStringAsFixed(c.videoSeconds % 1 == 0 ? 0 : 1),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Duration (seconds)',
+                helperText: 'Longer videos take more time and memory',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.timer_outlined),
+              ),
+              onChanged: (t) {
+                final v = double.tryParse(t);
+                if (v != null && v > 0) c.setVideoSeconds(v);
+              },
+            ),
+          ],
           const SizedBox(height: 4),
         ],
         Align(
@@ -358,12 +425,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  IconData _aspectIcon(AspectChoice a) => switch (a) {
-    AspectChoice.square => Icons.crop_square,
-    AspectChoice.portrait => Icons.crop_portrait,
-    AspectChoice.landscape => Icons.crop_landscape,
-  };
-
   Widget _viewer(BuildContext context) {
     final theme = Theme.of(context);
     Widget content;
@@ -375,7 +436,9 @@ class _HomeScreenState extends State<HomeScreen> {
             Positioned.fill(child: Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true))
           else if (c.selected != null)
             Positioned.fill(
-              child: Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
+              child: c.selected!.isVideo
+                  ? const SizedBox()
+                  : Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
             ),
           Card(
             child: Padding(
@@ -406,7 +469,11 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: InteractiveViewer(
               maxScale: 6,
-              child: Center(child: Image.memory(img.bytes, fit: BoxFit.contain)),
+              child: Center(
+                child: img.isVideo
+                    ? VideoView(key: ValueKey(img), bytes: img.bytes, filename: img.filename)
+                    : Image.memory(img.bytes, fit: BoxFit.contain),
+              ),
             ),
           ),
           Padding(
@@ -497,7 +564,9 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(6),
-                child: Image.memory(img.bytes, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
+                child: img.isVideo
+                    ? const SizedBox(width: 64, height: 64, child: Icon(Icons.movie_outlined))
+                    : Image.memory(img.bytes, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
               ),
             ),
           );
