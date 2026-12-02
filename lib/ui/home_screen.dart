@@ -494,6 +494,14 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
           ),
+          if (img.took != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Generated in ${img.tookLabel}',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.outline),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Wrap(

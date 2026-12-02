@@ -18,8 +18,19 @@ class GeneratedImage {
     required this.filename,
     required this.createdAt,
     this.seed,
+    this.took,
   });
   final int? seed;
+  final Duration? took;
+
+  String get tookLabel {
+    final t = took;
+    if (t == null) return '';
+    final m = t.inMinutes;
+    final sec = t.inSeconds % 60;
+    return '${(t.inMilliseconds / 60000).toStringAsFixed(2)} min ($m:${sec.toString().padLeft(2, '0')})';
+  }
+
   final Uint8List bytes;
   bool get isVideo => RegExp(r'\.(mp4|webm|mov|mkv)$', caseSensitive: false).hasMatch(filename);
   final String prompt;
@@ -311,6 +322,7 @@ class AppController extends ChangeNotifier {
     stage = 'Preparing';
     notifyListeners();
 
+    final started = DateTime.now();
     final seed = fixedSeed ? seedValue : GenerationRequest.randomSeed();
     try {
       final Map<String, dynamic> workflow;
@@ -370,6 +382,7 @@ class AppController extends ChangeNotifier {
                 filename: img.filename,
                 createdAt: DateTime.now(),
                 seed: seed,
+                took: DateTime.now().difference(started),
               );
               results.insert(0, g);
               selected = g;
