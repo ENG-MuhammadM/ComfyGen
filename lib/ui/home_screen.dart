@@ -187,13 +187,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   return Stack(
                     children: [
                       // Soft sand backdrop with a warm glow, so the glass has something to blur.
-                      const Positioned.fill(
+                      Positioned.fill(
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             gradient: RadialGradient(
-                              center: Alignment(0.6, -0.4),
+                              center: const Alignment(0.6, -0.4),
                               radius: 1.2,
-                              colors: [Color(0xFFF6EBD7), sand],
+                              colors: [glowOf(context), backdropOf(context)],
                             ),
                           ),
                         ),

@@ -440,7 +440,7 @@ class _HoverActionsState extends State<_HoverActions> {
                     _GlassIconButton(
                       tip: widget.pinned ? 'Unpin' : 'Pin',
                       icon: widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      tint: sandAccent,
+                      tint: accentOf(context),
                       onTap: widget.onPin,
                     ),
                     const SizedBox(width: 6),
@@ -502,7 +502,7 @@ class _GlassIconButtonState extends State<_GlassIconButton> {
                 borderRadius: r,
                 boxShadow: [
                   BoxShadow(
-                    color: (_hover ? widget.tint : sandInk).withValues(alpha: _hover ? 0.35 : 0.12),
+                    color: (_hover ? widget.tint : Colors.black).withValues(alpha: _hover ? 0.35 : 0.12),
                     blurRadius: _hover ? 16 : 8,
                     offset: Offset(0, _hover ? 5 : 2),
                   ),
@@ -517,10 +517,14 @@ class _GlassIconButtonState extends State<_GlassIconButton> {
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
                       borderRadius: r,
-                      color: _hover ? widget.tint.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.55),
-                      border: Border.all(color: Colors.white.withValues(alpha: _hover ? 0.9 : 0.7)),
+                      color: _hover
+                          ? widget.tint.withValues(alpha: 0.85)
+                          : Colors.white.withValues(alpha: isDark(context) ? 0.12 : 0.55),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: isDark(context) ? 0.2 : (_hover ? 0.9 : 0.7)),
+                      ),
                     ),
-                    child: Icon(widget.icon, size: 16, color: _hover ? Colors.white : sandInk),
+                    child: Icon(widget.icon, size: 16, color: _hover ? Colors.white : inkOf(context)),
                   ),
                 ),
               ),

@@ -23,6 +23,8 @@ class ComfyGenApp extends StatelessWidget {
       title: 'ComfyGen',
       debugShowCheckedModeBanner: false,
       theme: sandTheme(),
+      darkTheme: sandTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: HomeScreen(controller: controller),
     );
   }
