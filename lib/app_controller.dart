@@ -12,7 +12,14 @@ import 'comfy/workflow.dart';
 enum ConnectionStatus { notConfigured, connecting, connected, failed }
 
 class GeneratedImage {
-  GeneratedImage({required this.bytes, required this.prompt, required this.filename, required this.createdAt});
+  GeneratedImage({
+    required this.bytes,
+    required this.prompt,
+    required this.filename,
+    required this.createdAt,
+    this.seed,
+  });
+  final int? seed;
   final Uint8List bytes;
   final String prompt;
   final String filename;
@@ -33,6 +40,9 @@ class AppController extends ChangeNotifier {
   bool useCustomWorkflow = false;
   String customWorkflowJson = '';
   String lastPrompt = '';
+  bool fixedSeed = false;
+  int seedValue = 42;
+  double sidePanelWidth = 400;
 
   // Connection
   ComfyClient? _client;
@@ -66,6 +76,9 @@ class AppController extends ChangeNotifier {
     customWorkflowJson = _prefs.getString('customJson') ?? '';
     lastPrompt = _prefs.getString('lastPrompt') ?? '';
     vae = _prefs.getString('vae') ?? 'auto';
+    fixedSeed = _prefs.getBool('fixedSeed') ?? false;
+    seedValue = _prefs.getInt('seedValue') ?? 42;
+    sidePanelWidth = _prefs.getDouble('panelWidth') ?? 400;
     if (serverAddress.isNotEmpty) unawaited(connect());
   }
 
@@ -152,6 +165,20 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setSeedMode({required bool fixed, int? value}) {
+    fixedSeed = fixed;
+    if (value != null) seedValue = value;
+    _prefs.setBool('fixedSeed', fixed);
+    _prefs.setInt('seedValue', seedValue);
+    notifyListeners();
+  }
+
+  void setPanelWidth(double w, {bool save = false}) {
+    sidePanelWidth = w.clamp(300, 700);
+    if (save) _prefs.setDouble('panelWidth', sidePanelWidth);
+    notifyListeners();
+  }
+
   void setVae(String value) {
     vae = value;
     _prefs.setString('vae', value);
@@ -231,6 +258,7 @@ class AppController extends ChangeNotifier {
     stage = 'Preparing';
     notifyListeners();
 
+    final seed = fixedSeed ? seedValue : GenerationRequest.randomSeed();
     try {
       final Map<String, dynamic> workflow;
       final recipe = checkpoint == null ? null : recipeFor(checkpoint!);
@@ -241,9 +269,14 @@ class AppController extends ChangeNotifier {
           aspect: aspect,
           steps: stepsOverride,
           cfg: cfgOverride,
+          seed: seed,
         );
       } else if (useCustomWorkflow) {
-        workflow = patchCustomWorkflow(jsonDecode(customWorkflowJson) as Map<String, dynamic>, prompt: prompt);
+        workflow = patchCustomWorkflow(
+          jsonDecode(customWorkflowJson) as Map<String, dynamic>,
+          prompt: prompt,
+          seed: seed,
+        );
       } else {
         workflow = buildTxt2ImgWorkflow(
           GenerationRequest(
@@ -254,6 +287,7 @@ class AppController extends ChangeNotifier {
             steps: stepsOverride,
             cfg: cfgOverride,
             vae: vae,
+            seed: seed,
           ),
           samplers: samplers,
           schedulers: schedulers,
@@ -279,6 +313,7 @@ class AppController extends ChangeNotifier {
                 prompt: prompt,
                 filename: img.filename,
                 createdAt: DateTime.now(),
+                seed: seed,
               );
               results.insert(0, g);
               selected = g;

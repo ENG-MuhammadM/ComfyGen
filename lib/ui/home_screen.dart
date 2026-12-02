@@ -80,10 +80,18 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: 400,
+                        width: c.sidePanelWidth.clamp(300, box.maxWidth - 360),
                         child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
                       ),
-                      const VerticalDivider(width: 1),
+                      MouseRegion(
+                        cursor: SystemMouseCursors.resizeColumn,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onHorizontalDragUpdate: (d) => c.setPanelWidth(c.sidePanelWidth + d.delta.dx),
+                          onHorizontalDragEnd: (_) => c.setPanelWidth(c.sidePanelWidth, save: true),
+                          child: const SizedBox(width: 9, child: VerticalDivider(width: 9, thickness: 1)),
+                        ),
+                      ),
                       Expanded(
                         child: Column(
                           children: [
@@ -262,6 +270,39 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
           const SizedBox(height: 8),
         ],
+        Row(
+          children: [
+            const Text('Seed'),
+            const SizedBox(width: 12),
+            SegmentedButton<bool>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Random'), icon: Icon(Icons.casino_outlined)),
+                ButtonSegment(value: true, label: Text('Fixed'), icon: Icon(Icons.push_pin_outlined)),
+              ],
+              selected: {c.fixedSeed},
+              onSelectionChanged: (v) => c.setSeedMode(fixed: v.first),
+            ),
+            if (c.fixedSeed) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextFormField(
+                  key: ValueKey('seed-${c.seedValue}'),
+                  initialValue: '${c.seedValue}',
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
+                  onChanged: (t) {
+                    final v = int.tryParse(t);
+                    if (v != null) c.seedValue = v;
+                  },
+                  onFieldSubmitted: (t) => c.setSeedMode(fixed: true, value: int.tryParse(t)),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
         SizedBox(
           height: 52,
           child: c.generating
@@ -401,6 +442,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.replay),
                   label: const Text('Reuse prompt'),
                 ),
+                if (img.seed != null)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      c.setSeedMode(fixed: true, value: img.seed);
+                      _toast('Seed ${img.seed} fixed');
+                    },
+                    icon: const Icon(Icons.push_pin_outlined),
+                    label: Text('Seed ${img.seed}'),
+                  ),
               ],
             ),
           ),
