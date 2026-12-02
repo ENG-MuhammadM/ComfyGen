@@ -52,6 +52,21 @@ class _HomeScreenState extends State<HomeScreen> {
     c.generate(_prompt.text);
   }
 
+  Future<void> _refreshModels() async {
+    final before = {...c.imageModels, ...c.videoModels};
+    final ok = await c.connect();
+    if (!mounted) return;
+    if (!ok) {
+      _toast('Could not reach the server');
+      return;
+    }
+    final now = {...c.imageModels, ...c.videoModels};
+    final added = now.difference(before).map(modelLabel).toList();
+    _toast(added.isEmpty
+        ? 'Models up to date: ${c.imageModels.length} image, ${c.videoModels.length} video'
+        : 'New: ${added.join(', ')}');
+  }
+
   void _toast(String msg) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
 
@@ -69,6 +84,11 @@ class _HomeScreenState extends State<HomeScreen> {
             title: const Text('ComfyGen'),
             actions: [
               _connectionChip(context),
+              IconButton(
+                tooltip: 'Refresh models from the server',
+                icon: const Icon(Icons.refresh),
+                onPressed: c.status == ConnectionStatus.connecting || c.generating ? null : _refreshModels,
+              ),
               IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: _openSettings),
               const SizedBox(width: 4),
             ],
