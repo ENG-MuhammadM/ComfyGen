@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'comfy/comfy_client.dart';
+import 'comfy/recipes.dart';
 import 'comfy/workflow.dart';
 
 enum ConnectionStatus { notConfigured, connecting, connected, failed }
@@ -68,7 +69,17 @@ class AppController extends ChangeNotifier {
     if (serverAddress.isNotEmpty) unawaited(connect());
   }
 
-  ModelPreset? get preset => checkpoint == null
+  ModelPreset? get preset {
+    final r = checkpoint == null ? null : recipeFor(checkpoint!);
+    if (r != null) {
+      return ModelPreset(family: r.label, baseSize: 1024, steps: r.steps, cfg: r.cfg, sampler: '', scheduler: '');
+    }
+    return _classicPreset;
+  }
+
+  bool get usingRecipe => checkpoint != null && recipeFor(checkpoint!) != null;
+
+  ModelPreset? get _classicPreset => checkpoint == null
       ? null
       : ModelPreset.forCheckpoint(checkpoint!.startsWith(unetPrefix) ? 'flux ${checkpoint!}' : checkpoint!);
 
@@ -99,14 +110,25 @@ class AppController extends ChangeNotifier {
         client.comboOptions('UNETLoader', 'unet_name'),
         client.comboOptions('VAELoader', 'vae_name'),
         client.comboOptions('CLIPLoader', 'clip_name'),
+        client.comboOptions('LoraLoaderModelOnly', 'lora_name'),
       ]);
+      final files = ServerFiles(
+        ckpt: results[0],
+        unet: results[3],
+        vae: results[4],
+        clip: results[5],
+        lora: results[6],
+      );
+      final ready = recipes.where((r) => r.availableOn(files)).toList();
+      final used = ServerFiles.usedBy(ready);
       assets = ServerAssets(vaes: results[4], textEncoders: results[5]);
-      final usable = results[0].where(isImageGenerationModel).toList();
-      final fluxUnets = results[3]
-          .where((u) => u.toLowerCase().contains('flux') && isImageGenerationModel(u))
-          .map((u) => '$unetPrefix$u');
-      checkpoints = [...(usable.isEmpty ? results[0] : usable), ...fluxUnets]
+      final usable = results[0].where((c) => isImageGenerationModel(c) && !used.contains(c)).toList()
         ..sort((a, b) => modelLabel(a).toLowerCase().compareTo(modelLabel(b).toLowerCase()));
+      final fluxUnets = results[3]
+          .where((u) => u.toLowerCase().contains('flux1') && !used.contains(u))
+          .map((u) => '$unetPrefix$u');
+      // Tested recipes first, then any classic checkpoints.
+      checkpoints = [...ready.map((r) => r.modelId), ...usable, ...fluxUnets];
       samplers = results[1];
       schedulers = results[2];
       if (checkpoint == null || !checkpoints.contains(checkpoint)) {
@@ -211,7 +233,16 @@ class AppController extends ChangeNotifier {
 
     try {
       final Map<String, dynamic> workflow;
-      if (useCustomWorkflow) {
+      final recipe = checkpoint == null ? null : recipeFor(checkpoint!);
+      if (!useCustomWorkflow && recipe != null) {
+        workflow = recipe.build(
+          prompt: prompt,
+          negative: negativePrompt,
+          aspect: aspect,
+          steps: stepsOverride,
+          cfg: cfgOverride,
+        );
+      } else if (useCustomWorkflow) {
         workflow = patchCustomWorkflow(jsonDecode(customWorkflowJson) as Map<String, dynamic>, prompt: prompt);
       } else {
         workflow = buildTxt2ImgWorkflow(
@@ -244,7 +275,11 @@ class AppController extends ChangeNotifier {
           case DoneEvent(:final images):
             for (final img in images) {
               final g = GeneratedImage(
-                  bytes: img.bytes, prompt: prompt, filename: img.filename, createdAt: DateTime.now());
+                bytes: img.bytes,
+                prompt: prompt,
+                filename: img.filename,
+                createdAt: DateTime.now(),
+              );
               results.insert(0, g);
               selected = g;
             }

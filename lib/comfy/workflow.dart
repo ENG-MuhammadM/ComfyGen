@@ -1,14 +1,18 @@
 import 'dart:math';
 
+import 'recipes.dart' show recipes;
+
+Iterable<(String, String)> get recipesForLabel => recipes.map((r) => (r.modelId, r.label));
+
 /// Picture shape offered in the UI.
 enum AspectChoice { square, portrait, landscape }
 
 extension AspectChoiceLabel on AspectChoice {
   String get label => switch (this) {
-        AspectChoice.square => 'Square',
-        AspectChoice.portrait => 'Tall',
-        AspectChoice.landscape => 'Wide',
-      };
+    AspectChoice.square => 'Square',
+    AspectChoice.portrait => 'Tall',
+    AspectChoice.landscape => 'Wide',
+  };
 }
 
 /// Sensible sampler settings for a model family, guessed from its file name.
@@ -159,7 +163,16 @@ String? resolveVae(GenerationRequest r, ModelPreset preset, List<String> vaes) {
   if (r.vae != 'auto') return vaes.contains(r.vae) ? r.vae : null;
   switch (preset.family) {
     case 'SDXL':
-      return _find(vaes, ['sdxl-vae-fp16-fix', 'sdxl_vae_fp16', 'fp16-fix', 'fp16_fix', 'sdxl_vae', 'sdxl', 'xl_vae', 'xlvae']);
+      return _find(vaes, [
+        'sdxl-vae-fp16-fix',
+        'sdxl_vae_fp16',
+        'fp16-fix',
+        'fp16_fix',
+        'sdxl_vae',
+        'sdxl',
+        'xl_vae',
+        'xlvae',
+      ]);
     case 'SD 1.5':
       return _find(vaes, ['ft-mse', 'ft_mse', '840000', 'vae-ft', 'sd15', 'sd-1.5']);
     case 'Fast (turbo/lightning)':
@@ -204,11 +217,17 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
       },
     '6': {
       'class_type': 'CLIPTextEncode',
-      'inputs': {'text': r.prompt, 'clip': ['4', 1]},
+      'inputs': {
+        'text': r.prompt,
+        'clip': ['4', 1],
+      },
     },
     '7': {
       'class_type': 'CLIPTextEncode',
-      'inputs': {'text': r.negative, 'clip': ['4', 1]},
+      'inputs': {
+        'text': r.negative,
+        'clip': ['4', 1],
+      },
     },
     '5': {
       'class_type': 'EmptyLatentImage',
@@ -231,11 +250,17 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
     },
     '8': {
       'class_type': 'VAEDecode',
-      'inputs': {'samples': ['3', 0], 'vae': vaeFile != null ? ['10', 0] : ['4', 2]},
+      'inputs': {
+        'samples': ['3', 0],
+        'vae': vaeFile != null ? ['10', 0] : ['4', 2],
+      },
     },
     '9': {
       'class_type': 'SaveImage',
-      'inputs': {'filename_prefix': 'ComfyGen', 'images': ['8', 0]},
+      'inputs': {
+        'filename_prefix': 'ComfyGen',
+        'images': ['8', 0],
+      },
     },
   };
 }
@@ -264,16 +289,43 @@ Map<String, dynamic> _buildFluxUnet(
     throw WorkflowFormatException('This Flux model needs: ${missing.join(', ')}');
   }
   return {
-    '12': {'class_type': 'UNETLoader', 'inputs': {'unet_name': unet, 'weight_dtype': 'default'}},
+    '12': {
+      'class_type': 'UNETLoader',
+      'inputs': {'unet_name': unet, 'weight_dtype': 'default'},
+    },
     '11': {
       'class_type': 'DualCLIPLoader',
       'inputs': {'clip_name1': clipL, 'clip_name2': t5, 'type': 'flux'},
     },
-    '10': {'class_type': 'VAELoader', 'inputs': {'vae_name': vae}},
-    '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': r.prompt, 'clip': ['11', 0]}},
-    '26': {'class_type': 'FluxGuidance', 'inputs': {'guidance': r.cfg ?? 3.5, 'conditioning': ['6', 0]}},
-    '7': {'class_type': 'CLIPTextEncode', 'inputs': {'text': '', 'clip': ['11', 0]}},
-    '5': {'class_type': 'EmptySD3LatentImage', 'inputs': {'width': w, 'height': h, 'batch_size': r.batchSize}},
+    '10': {
+      'class_type': 'VAELoader',
+      'inputs': {'vae_name': vae},
+    },
+    '6': {
+      'class_type': 'CLIPTextEncode',
+      'inputs': {
+        'text': r.prompt,
+        'clip': ['11', 0],
+      },
+    },
+    '26': {
+      'class_type': 'FluxGuidance',
+      'inputs': {
+        'guidance': r.cfg ?? 3.5,
+        'conditioning': ['6', 0],
+      },
+    },
+    '7': {
+      'class_type': 'CLIPTextEncode',
+      'inputs': {
+        'text': '',
+        'clip': ['11', 0],
+      },
+    },
+    '5': {
+      'class_type': 'EmptySD3LatentImage',
+      'inputs': {'width': w, 'height': h, 'batch_size': r.batchSize},
+    },
     '3': {
       'class_type': 'KSampler',
       'inputs': {
@@ -289,13 +341,30 @@ Map<String, dynamic> _buildFluxUnet(
         'latent_image': ['5', 0],
       },
     },
-    '8': {'class_type': 'VAEDecode', 'inputs': {'samples': ['3', 0], 'vae': ['10', 0]}},
-    '9': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'ComfyGen', 'images': ['8', 0]}},
+    '8': {
+      'class_type': 'VAEDecode',
+      'inputs': {
+        'samples': ['3', 0],
+        'vae': ['10', 0],
+      },
+    },
+    '9': {
+      'class_type': 'SaveImage',
+      'inputs': {
+        'filename_prefix': 'ComfyGen',
+        'images': ['8', 0],
+      },
+    },
   };
 }
 
 /// Short label for the model list.
 String modelLabel(String id) {
+  if (id.startsWith('recipe:')) {
+    for (final r in recipesForLabel) {
+      if (r.$1 == id) return r.$2;
+    }
+  }
   final raw = id.startsWith(unetPrefix) ? id.substring(unetPrefix.length) : id;
   final name = raw.split(RegExp(r'[\\/]')).last.replaceAll(RegExp(r'\.(safetensors|ckpt|gguf|pt|pth|sft)$'), '');
   final family = id.startsWith(unetPrefix) ? 'Flux' : ModelPreset.forCheckpoint(raw).family;
@@ -316,16 +385,16 @@ void validateApiWorkflow(Object? wf) {
   }
   if (wf.containsKey('nodes') && wf.containsKey('links')) {
     throw WorkflowFormatException(
-        'This is the normal (UI) workflow file. In ComfyUI use '
-        'Workflow → Export (API) and paste that file instead.');
+      'This is the normal (UI) workflow file. In ComfyUI use '
+      'Workflow → Export (API) and paste that file instead.',
+    );
   }
   final nodes = wf.values.whereType<Map>().where((n) => n['class_type'] is String);
   if (nodes.isEmpty) {
     throw WorkflowFormatException('No ComfyUI nodes found in this JSON.');
   }
   if (findPositiveTextNode(wf) == null) {
-    throw WorkflowFormatException(
-        'Could not find a text prompt node (e.g. CLIPTextEncode) to put your prompt in.');
+    throw WorkflowFormatException('Could not find a text prompt node (e.g. CLIPTextEncode) to put your prompt in.');
   }
 }
 
@@ -380,11 +449,7 @@ String? findPositiveTextNode(Map<String, dynamic> wf) {
 
 /// Returns a copy of a user-provided API workflow with the prompt inserted and
 /// every seed randomized.
-Map<String, dynamic> patchCustomWorkflow(
-  Map<String, dynamic> wf, {
-  required String prompt,
-  int? seed,
-}) {
+Map<String, dynamic> patchCustomWorkflow(Map<String, dynamic> wf, {required String prompt, int? seed}) {
   final copy = _deepCopy(wf) as Map<String, dynamic>;
   final textId = findPositiveTextNode(copy);
   if (textId == null) {
@@ -419,8 +484,21 @@ bool isImageGenerationModel(String name) {
   // Short names must stand alone (so "samaritan" is fine but "sam3" is not).
   const words = ['sam', 'sam2', 'sam3', 'svd', 'wan', 'ltx', 'vae', 'yolo', 'face', 'depth', 'audio', 'video'];
   const parts = [
-    'segment', 'upscale', 'esrgan', 'controlnet', 'clip_vision', 'clipvision', 'ip-adapter',
-    'ipadapter', 'inpaint', 'refiner', 'stable_audio', 'ace_step', 'gfpgan', 'codeformer', 'yolov',
+    'segment',
+    'upscale',
+    'esrgan',
+    'controlnet',
+    'clip_vision',
+    'clipvision',
+    'ip-adapter',
+    'ipadapter',
+    'inpaint',
+    'refiner',
+    'stable_audio',
+    'ace_step',
+    'gfpgan',
+    'codeformer',
+    'yolov',
   ];
   if (parts.any(n.contains)) return false;
   return !words.any((w) => RegExp('(^|[^a-z])$w(\\d|[^a-z0-9]|\$)').hasMatch(n));

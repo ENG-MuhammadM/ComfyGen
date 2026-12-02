@@ -40,7 +40,8 @@ void main() {
   test('generates an image with progress and previews', () async {
     final c = ComfyClient(base);
     final wf = buildTxt2ImgWorkflow(
-        GenerationRequest(checkpoint: 'v1-5-pruned-emaonly.safetensors', prompt: 'a red fox', steps: 12));
+      GenerationRequest(checkpoint: 'v1-5-pruned-emaonly.safetensors', prompt: 'a red fox', steps: 12),
+    );
     final events = await c.generate(wf).toList();
     final progress = events.whereType<ProgressEvent>().toList();
     expect(progress.last.value, 12);
@@ -54,21 +55,26 @@ void main() {
   test('reports validation errors from /prompt', () async {
     final c = ComfyClient(base);
     final wf = buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'missing.safetensors', prompt: 'x'));
-    await expectLater(c.generate(wf).toList(),
-        throwsA(isA<ComfyException>().having((e) => e.message, 'msg', contains('not in list'))));
+    await expectLater(
+      c.generate(wf).toList(),
+      throwsA(isA<ComfyException>().having((e) => e.message, 'msg', contains('not in list'))),
+    );
   });
 
   test('reports execution errors', () async {
     final c = ComfyClient(base);
     final wf = buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'v1-5-pruned-emaonly.safetensors', prompt: 'FAIL'));
-    await expectLater(c.generate(wf).toList(),
-        throwsA(isA<ComfyException>().having((e) => e.message, 'msg', contains('out of memory'))));
+    await expectLater(
+      c.generate(wf).toList(),
+      throwsA(isA<ComfyException>().having((e) => e.message, 'msg', contains('out of memory'))),
+    );
   });
 
   test('cancel interrupts the running job', () async {
     final c = ComfyClient(base);
     final wf = buildTxt2ImgWorkflow(
-        GenerationRequest(checkpoint: 'v1-5-pruned-emaonly.safetensors', prompt: 'slow', steps: 60));
+      GenerationRequest(checkpoint: 'v1-5-pruned-emaonly.safetensors', prompt: 'slow', steps: 60),
+    );
     final future = c.generate(wf).toList();
     await Future.delayed(const Duration(milliseconds: 800));
     await c.cancel();

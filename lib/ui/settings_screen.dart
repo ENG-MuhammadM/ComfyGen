@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../comfy/workflow.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.controller, this.firstRun = false});
@@ -14,8 +15,7 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _address = TextEditingController(text: widget.controller.serverAddress);
-  late final TextEditingController _workflow =
-      TextEditingController(text: widget.controller.customWorkflowJson);
+  late final TextEditingController _workflow = TextEditingController(text: widget.controller.customWorkflowJson);
   late bool _useCustom = widget.controller.useCustomWorkflow;
   String? _workflowError;
 
@@ -43,8 +43,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final err = c.setCustomWorkflow(enabled: _useCustom, json: _workflow.text);
     setState(() => _workflowError = err);
     if (err == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(_useCustom ? 'Custom workflow is now used for every image' : 'Using the built-in workflow')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_useCustom ? 'Custom workflow is now used for every image' : 'Using the built-in workflow'),
+        ),
+      );
     }
   }
 
@@ -83,15 +86,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(children: [
-                  FilledButton.icon(
-                    onPressed: c.status == ConnectionStatus.connecting ? null : _connect,
-                    icon: const Icon(Icons.link),
-                    label: const Text('Connect'),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(child: _statusLine(theme)),
-                ]),
+                Row(
+                  children: [
+                    FilledButton.icon(
+                      onPressed: c.status == ConnectionStatus.connecting ? null : _connect,
+                      icon: const Icon(Icons.link),
+                      label: const Text('Connect'),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(child: _statusLine(theme)),
+                  ],
+                ),
                 if (c.status == ConnectionStatus.connected) ...[
                   const SizedBox(height: 28),
                   Text('Model', style: theme.textTheme.titleMedium),
@@ -105,7 +110,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       decoration: const InputDecoration(border: OutlineInputBorder()),
                       items: [
                         for (final ck in c.checkpoints)
-                          DropdownMenuItem(value: ck, child: Text(ck, overflow: TextOverflow.ellipsis)),
+                          DropdownMenuItem(
+                            value: ck,
+                            child: Text(modelLabel(ck), overflow: TextOverflow.ellipsis),
+                          ),
                       ],
                       onChanged: c.setCheckpoint,
                     ),
@@ -124,9 +132,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Use my own workflow (advanced)'),
                   subtitle: const Text(
-                      'For Flux, LoRAs, upscalers etc. In ComfyUI open your workflow, choose '
-                      'Workflow → Export (API), and paste the file here. Your prompt replaces the '
-                      'positive text and the seed is randomized each time.'),
+                    'For Flux, LoRAs, upscalers etc. In ComfyUI open your workflow, choose '
+                    'Workflow → Export (API), and paste the file here. Your prompt replaces the '
+                    'positive text and the seed is randomized each time.',
+                  ),
                   value: _useCustom,
                   onChanged: (v) => setState(() => _useCustom = v),
                 ),
@@ -144,10 +153,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  Row(children: [
-                    OutlinedButton.icon(
-                        onPressed: _pasteWorkflow, icon: const Icon(Icons.paste), label: const Text('Paste')),
-                  ]),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _pasteWorkflow,
+                        icon: const Icon(Icons.paste),
+                        label: const Text('Paste'),
+                      ),
+                    ],
+                  ),
                 ],
                 const SizedBox(height: 8),
                 Align(
@@ -167,11 +181,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       case ConnectionStatus.notConfigured:
         return const Text('Not connected');
       case ConnectionStatus.connecting:
-        return const Row(children: [
-          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-          SizedBox(width: 8),
-          Text('Connecting…'),
-        ]);
+        return const Row(
+          children: [
+            SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(width: 8),
+            Text('Connecting…'),
+          ],
+        );
       case ConnectionStatus.connected:
         final info = c.serverInfo;
         return Text(

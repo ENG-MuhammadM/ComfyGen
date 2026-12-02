@@ -61,9 +61,7 @@ class DoneEvent extends GenerationEvent {
 
 /// Small client for the ComfyUI HTTP + websocket API.
 class ComfyClient {
-  ComfyClient(this.baseUri, {http.Client? httpClient})
-      : _http = httpClient ?? http.Client(),
-        clientId = _newClientId();
+  ComfyClient(this.baseUri, {http.Client? httpClient}) : _http = httpClient ?? http.Client(), clientId = _newClientId();
 
   final Uri baseUri;
   final String clientId;
@@ -82,7 +80,8 @@ class ComfyClient {
     if (uri == null || uri.host.isEmpty) {
       throw ComfyException('"$input" is not a valid address.');
     }
-    final hasPort = RegExp(r'^[a-z]+://[^/]*:\d+', caseSensitive: false).hasMatch(text) ||
+    final hasPort =
+        RegExp(r'^[a-z]+://[^/]*:\d+', caseSensitive: false).hasMatch(text) ||
         RegExp(r'^[a-z]+://\[[^\]]+\]:\d+', caseSensitive: false).hasMatch(text);
     var path = uri.path;
     while (path.endsWith('/')) {
@@ -96,16 +95,14 @@ class ComfyClient {
     );
   }
 
-  Uri _api(String path, [Map<String, String>? query]) => baseUri.replace(
-        path: '${baseUri.path}$path',
-        queryParameters: query,
-      );
+  Uri _api(String path, [Map<String, String>? query]) =>
+      baseUri.replace(path: '${baseUri.path}$path', queryParameters: query);
 
   Uri get _wsUri => baseUri.replace(
-        scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',
-        path: '${baseUri.path}/ws',
-        queryParameters: {'clientId': clientId},
-      );
+    scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',
+    path: '${baseUri.path}/ws',
+    queryParameters: {'clientId': clientId},
+  );
 
   Future<dynamic> _getJson(String path) async {
     final http.Response res;
@@ -161,10 +158,13 @@ class ComfyClient {
   /// Queues [workflow] and reports progress until images are ready.
   Stream<GenerationEvent> generate(Map<String, dynamic> workflow) {
     final controller = StreamController<GenerationEvent>();
-    _run(workflow, controller).then((_) => controller.close(), onError: (Object e, StackTrace st) {
-      controller.addError(e is ComfyException ? e : ComfyException('$e'), st);
-      controller.close();
-    });
+    _run(workflow, controller).then(
+      (_) => controller.close(),
+      onError: (Object e, StackTrace st) {
+        controller.addError(e is ComfyException ? e : ComfyException('$e'), st);
+        controller.close();
+      },
+    );
     return controller.stream;
   }
 
@@ -240,9 +240,11 @@ class ComfyClient {
       final http.Response res;
       try {
         res = await _http
-            .post(_api('/prompt'),
-                headers: {'Content-Type': 'application/json'},
-                body: jsonEncode({'prompt': workflow, 'client_id': clientId}))
+            .post(
+              _api('/prompt'),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'prompt': workflow, 'client_id': clientId}),
+            )
             .timeout(_timeout);
       } on TimeoutException {
         throw ComfyException('The server did not answer in time.');
@@ -270,7 +272,9 @@ class ComfyClient {
           } else if (status['completed'] == true || ((entry['outputs'] as Map?)?.isNotEmpty ?? false)) {
             succeed();
           }
-        } catch (_) {/* transient; keep polling */}
+        } catch (_) {
+          /* transient; keep polling */
+        }
       });
 
       await finished.future;
@@ -328,9 +332,13 @@ class ComfyClient {
     final id = _runningPromptId;
     try {
       if (id != null) {
-        await _http.post(_api('/queue'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'delete': [id]}));
+        await _http.post(
+          _api('/queue'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'delete': [id],
+          }),
+        );
       }
       await _http.post(_api('/interrupt'));
     } catch (_) {}

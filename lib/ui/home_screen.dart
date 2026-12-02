@@ -37,10 +37,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openSettings({bool firstRun = false}) {
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => SettingsScreen(controller: c, firstRun: firstRun),
-      fullscreenDialog: firstRun,
-    ));
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(controller: c, firstRun: firstRun),
+        fullscreenDialog: firstRun,
+      ),
+    );
   }
 
   void _generate() {
@@ -65,42 +67,52 @@ class _HomeScreenState extends State<HomeScreen> {
             title: const Text('ComfyGen'),
             actions: [
               _connectionChip(context),
-              IconButton(
-                tooltip: 'Settings',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: _openSettings,
-              ),
+              IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: _openSettings),
               const SizedBox(width: 4),
             ],
           ),
           body: SafeArea(
-            child: LayoutBuilder(builder: (context, box) {
-              final wide = box.maxWidth >= 860;
-              if (wide) {
-                return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  SizedBox(
-                    width: 400,
-                    child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: Column(children: [Expanded(child: _viewer(context)), _historyStrip()])),
-                ]);
-              }
-              return Column(children: [
-                Expanded(child: _viewer(context)),
-                _historyStrip(),
-                Material(
-                  elevation: 3,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: box.maxHeight * 0.6),
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                      child: _composer(context),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 860;
+                if (wide) {
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: 400,
+                        child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
+                      ),
+                      const VerticalDivider(width: 1),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Expanded(child: _viewer(context)),
+                            _historyStrip(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  children: [
+                    Expanded(child: _viewer(context)),
+                    _historyStrip(),
+                    Material(
+                      elevation: 3,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: box.maxHeight * 0.6),
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                          child: _composer(context),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ]);
-            }),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -124,139 +136,162 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _composer(BuildContext context) {
     final theme = Theme.of(context);
     final preset = c.preset;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      TextField(
-        controller: _prompt,
-        minLines: 2,
-        maxLines: 5,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: InputDecoration(
-          border: const OutlineInputBorder(),
-          hintText: 'Describe the image… e.g. a cozy cabin in snowy mountains at sunset',
-          suffixIcon: _prompt.text.isEmpty
-              ? null
-              : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_prompt.clear)),
-        ),
-        onChanged: (_) => setState(() {}),
-      ),
-      const SizedBox(height: 12),
-      if (!c.useCustomWorkflow && c.checkpoints.isNotEmpty) ...[
-        DropdownButtonFormField<String>(
-          isExpanded: true,
-          key: ValueKey('model-${c.checkpoint}-${c.checkpoints.length}'),
-          initialValue: c.checkpoint,
-          decoration: const InputDecoration(
-              labelText: 'Model', border: OutlineInputBorder(), prefixIcon: Icon(Icons.memory)),
-          items: [
-            for (final ck in c.checkpoints)
-              DropdownMenuItem(value: ck, child: Text(modelLabel(ck), overflow: TextOverflow.ellipsis)),
-          ],
-          onChanged: c.generating ? null : c.setCheckpoint,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _prompt,
+          minLines: 2,
+          maxLines: 5,
+          textCapitalization: TextCapitalization.sentences,
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            hintText: 'Describe the image… e.g. a cozy cabin in snowy mountains at sunset',
+            suffixIcon: _prompt.text.isEmpty
+                ? null
+                : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_prompt.clear)),
+          ),
+          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 12),
-      ],
-      if (!c.useCustomWorkflow) ...[
-        SegmentedButton<AspectChoice>(
-          showSelectedIcon: false,
-          segments: [
-            for (final a in AspectChoice.values)
-              ButtonSegment(value: a, label: Text(a.label), icon: Icon(_aspectIcon(a))),
-          ],
-          selected: {c.aspect},
-          onSelectionChanged: (s) => c.setAspect(s.first),
-        ),
-        const SizedBox(height: 4),
-      ],
-      Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => setState(() => _showMore = !_showMore),
-          icon: Icon(_showMore ? Icons.expand_less : Icons.tune),
-          label: Text(_showMore ? 'Fewer options' : 'More options'),
-        ),
-      ),
-      if (_showMore) ...[
-        if (c.useCustomWorkflow)
-          const Text('Using your custom workflow. Change it in Settings.')
-        else ...[
+        if (!c.useCustomWorkflow && c.checkpoints.isNotEmpty) ...[
           DropdownButtonFormField<String>(
             isExpanded: true,
-            key: ValueKey('vae-${c.vae}-${c.checkpoint}'),
-            initialValue: c.vae == 'auto' || c.vae == 'builtin' || c.assets.vaes.contains(c.vae) ? c.vae : 'auto',
-            decoration: const InputDecoration(labelText: 'VAE (fixes black or washed-out images)', border: OutlineInputBorder()),
+            key: ValueKey('model-${c.checkpoint}-${c.checkpoints.length}'),
+            initialValue: c.checkpoint,
+            decoration: const InputDecoration(
+              labelText: 'Model',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.memory),
+            ),
             items: [
-              DropdownMenuItem(value: 'auto', child: Text('Auto (${c.autoVaeLabel})', overflow: TextOverflow.ellipsis)),
-              const DropdownMenuItem(value: 'builtin', child: Text('Built into model')),
-              for (final v in c.assets.vaes) DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis)),
+              for (final ck in c.checkpoints)
+                DropdownMenuItem(
+                  value: ck,
+                  child: Text(modelLabel(ck), overflow: TextOverflow.ellipsis),
+                ),
             ],
-            onChanged: c.generating ? null : (v) => c.setVae(v ?? 'auto'),
+            onChanged: c.generating ? null : c.setCheckpoint,
           ),
           const SizedBox(height: 12),
-          TextField(
-            controller: _negative,
-            minLines: 1,
-            maxLines: 3,
-            onChanged: c.setNegative,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              labelText: 'Avoid (negative prompt)',
-              hintText: 'blurry, low quality, text, watermark',
-            ),
-          ),
-          if (preset != null) ...[
-            _sliderRow(
-              label: 'Steps',
-              value: (c.stepsOverride ?? preset.steps).toDouble(),
-              min: 1,
-              max: 60,
-              divisions: 59,
-              display: '${c.stepsOverride ?? preset.steps}',
-              isAuto: c.stepsOverride == null,
-              onChanged: (v) => c.setSteps(v.round()),
-              onReset: () => c.setSteps(null),
-            ),
-            _sliderRow(
-              label: 'Guidance',
-              value: c.cfgOverride ?? preset.cfg,
-              min: 1,
-              max: 15,
-              divisions: 28,
-              display: (c.cfgOverride ?? preset.cfg).toStringAsFixed(1),
-              isAuto: c.cfgOverride == null,
-              onChanged: (v) => c.setCfg(double.parse(v.toStringAsFixed(1))),
-              onReset: () => c.setCfg(null),
-            ),
-          ],
         ],
-        const SizedBox(height: 8),
-      ],
-      SizedBox(
-        height: 52,
-        child: c.generating
-            ? OutlinedButton.icon(onPressed: c.cancel, icon: const Icon(Icons.stop), label: const Text('Cancel'))
-            : FilledButton.icon(
-                onPressed: c.canGenerate && _prompt.text.trim().isNotEmpty ? _generate : null,
-                icon: const Icon(Icons.auto_awesome),
-                label: const Text('Generate', style: TextStyle(fontSize: 17)),
-              ),
-      ),
-      if (c.status == ConnectionStatus.connected && preset != null && !c.useCustomWorkflow) ...[
-        const SizedBox(height: 8),
-        Text(
-          'Auto settings: ${c.stepsOverride ?? preset.steps} steps · guidance ${(c.cfgOverride ?? preset.cfg).toStringAsFixed(1)} · '
-          '${preset.sampler}/${preset.scheduler} · VAE: ${c.vae == 'auto' ? c.autoVaeLabel : c.vae}',
-          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+        if (!c.useCustomWorkflow) ...[
+          SegmentedButton<AspectChoice>(
+            showSelectedIcon: false,
+            segments: [
+              for (final a in AspectChoice.values)
+                ButtonSegment(value: a, label: Text(a.label), icon: Icon(_aspectIcon(a))),
+            ],
+            selected: {c.aspect},
+            onSelectionChanged: (s) => c.setAspect(s.first),
+          ),
+          const SizedBox(height: 4),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _showMore = !_showMore),
+            icon: Icon(_showMore ? Icons.expand_less : Icons.tune),
+            label: Text(_showMore ? 'Fewer options' : 'More options'),
+          ),
         ),
+        if (_showMore) ...[
+          if (c.useCustomWorkflow)
+            const Text('Using your custom workflow. Change it in Settings.')
+          else ...[
+            if (!c.usingRecipe)
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                key: ValueKey('vae-${c.vae}-${c.checkpoint}'),
+                initialValue: c.vae == 'auto' || c.vae == 'builtin' || c.assets.vaes.contains(c.vae) ? c.vae : 'auto',
+                decoration: const InputDecoration(
+                  labelText: 'VAE (fixes black or washed-out images)',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'auto',
+                    child: Text('Auto (${c.autoVaeLabel})', overflow: TextOverflow.ellipsis),
+                  ),
+                  const DropdownMenuItem(value: 'builtin', child: Text('Built into model')),
+                  for (final v in c.assets.vaes)
+                    DropdownMenuItem(
+                      value: v,
+                      child: Text(v, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: c.generating ? null : (v) => c.setVae(v ?? 'auto'),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _negative,
+              minLines: 1,
+              maxLines: 3,
+              onChanged: c.setNegative,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                labelText: 'Avoid (negative prompt)',
+                hintText: 'blurry, low quality, text, watermark',
+              ),
+            ),
+            if (preset != null) ...[
+              _sliderRow(
+                label: 'Steps',
+                value: (c.stepsOverride ?? preset.steps).toDouble(),
+                min: 1,
+                max: 60,
+                divisions: 59,
+                display: '${c.stepsOverride ?? preset.steps}',
+                isAuto: c.stepsOverride == null,
+                onChanged: (v) => c.setSteps(v.round()),
+                onReset: () => c.setSteps(null),
+              ),
+              _sliderRow(
+                label: 'Guidance',
+                value: c.cfgOverride ?? preset.cfg,
+                min: 1,
+                max: 15,
+                divisions: 28,
+                display: (c.cfgOverride ?? preset.cfg).toStringAsFixed(1),
+                isAuto: c.cfgOverride == null,
+                onChanged: (v) => c.setCfg(double.parse(v.toStringAsFixed(1))),
+                onReset: () => c.setCfg(null),
+              ),
+            ],
+          ],
+          const SizedBox(height: 8),
+        ],
+        SizedBox(
+          height: 52,
+          child: c.generating
+              ? OutlinedButton.icon(onPressed: c.cancel, icon: const Icon(Icons.stop), label: const Text('Cancel'))
+              : FilledButton.icon(
+                  onPressed: c.canGenerate && _prompt.text.trim().isNotEmpty ? _generate : null,
+                  icon: const Icon(Icons.auto_awesome),
+                  label: const Text('Generate', style: TextStyle(fontSize: 17)),
+                ),
+        ),
+        if (c.status == ConnectionStatus.connected && preset != null && !c.useCustomWorkflow) ...[
+          const SizedBox(height: 8),
+          Text(
+            c.usingRecipe
+                ? 'Tested setup: ${c.stepsOverride ?? preset.steps} steps · guidance ${(c.cfgOverride ?? preset.cfg).toStringAsFixed(1)}'
+                : 'Auto settings: ${c.stepsOverride ?? preset.steps} steps · guidance ${(c.cfgOverride ?? preset.cfg).toStringAsFixed(1)} · '
+                      '${preset.sampler}/${preset.scheduler} · VAE: ${c.vae == 'auto' ? c.autoVaeLabel : c.vae}',
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+          ),
+        ],
+        if (c.status == ConnectionStatus.failed && !c.generating) ...[
+          const SizedBox(height: 8),
+          Text('Can\'t reach the server: ${c.connectionError}', style: TextStyle(color: theme.colorScheme.error)),
+        ],
+        if (c.generationError != null) ...[
+          const SizedBox(height: 8),
+          SelectableText(c.generationError!, style: TextStyle(color: theme.colorScheme.error)),
+        ],
       ],
-      if (c.status == ConnectionStatus.failed && !c.generating) ...[
-        const SizedBox(height: 8),
-        Text('Can\'t reach the server: ${c.connectionError}', style: TextStyle(color: theme.colorScheme.error)),
-      ],
-      if (c.generationError != null) ...[
-        const SizedBox(height: 8),
-        SelectableText(c.generationError!, style: TextStyle(color: theme.colorScheme.error)),
-      ],
-    ]);
+    );
   }
 
   Widget _sliderRow({
@@ -270,102 +305,122 @@ class _HomeScreenState extends State<HomeScreen> {
     required ValueChanged<double> onChanged,
     required VoidCallback onReset,
   }) {
-    return Row(children: [
-      SizedBox(width: 72, child: Text(label)),
-      Expanded(
-        child: Slider(
-            value: value.clamp(min, max), min: min, max: max, divisions: divisions, onChanged: onChanged),
-      ),
-      SizedBox(width: 36, child: Text(display, textAlign: TextAlign.end)),
-      TextButton(onPressed: isAuto ? null : onReset, child: Text(isAuto ? 'Auto' : 'Reset')),
-    ]);
+    return Row(
+      children: [
+        SizedBox(width: 72, child: Text(label)),
+        Expanded(
+          child: Slider(value: value.clamp(min, max), min: min, max: max, divisions: divisions, onChanged: onChanged),
+        ),
+        SizedBox(width: 36, child: Text(display, textAlign: TextAlign.end)),
+        TextButton(onPressed: isAuto ? null : onReset, child: Text(isAuto ? 'Auto' : 'Reset')),
+      ],
+    );
   }
 
   IconData _aspectIcon(AspectChoice a) => switch (a) {
-        AspectChoice.square => Icons.crop_square,
-        AspectChoice.portrait => Icons.crop_portrait,
-        AspectChoice.landscape => Icons.crop_landscape,
-      };
+    AspectChoice.square => Icons.crop_square,
+    AspectChoice.portrait => Icons.crop_portrait,
+    AspectChoice.landscape => Icons.crop_landscape,
+  };
 
   Widget _viewer(BuildContext context) {
     final theme = Theme.of(context);
     Widget content;
     if (c.generating) {
-      content = Stack(alignment: Alignment.center, children: [
-        if (c.preview != null)
-          Positioned.fill(child: Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true))
-        else if (c.selected != null)
-          Positioned.fill(
-            child: Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
-          ),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                width: 220,
-                child: LinearProgressIndicator(value: c.progress, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+      content = Stack(
+        alignment: Alignment.center,
+        children: [
+          if (c.preview != null)
+            Positioned.fill(child: Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true))
+          else if (c.selected != null)
+            Positioned.fill(
+              child: Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
+            ),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 220,
+                    child: LinearProgressIndicator(
+                      value: c.progress,
+                      minHeight: 6,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(c.progress == null ? '${c.stage}…' : '${c.stage} ${(c.progress! * 100).round()}%'),
+                ],
               ),
-              const SizedBox(height: 10),
-              Text(c.progress == null ? '${c.stage}…' : '${c.stage} ${(c.progress! * 100).round()}%'),
-            ]),
+            ),
           ),
-        ),
-      ]);
+        ],
+      );
     } else if (c.selected != null) {
       final img = c.selected!;
-      content = Column(children: [
-        Expanded(
-          child: InteractiveViewer(
-            maxScale: 6,
-            child: Center(child: Image.memory(img.bytes, fit: BoxFit.contain)),
+      content = Column(
+        children: [
+          Expanded(
+            child: InteractiveViewer(
+              maxScale: 6,
+              child: Center(child: Image.memory(img.bytes, fit: BoxFit.contain)),
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
-            FilledButton.tonalIcon(
-              onPressed: () async {
-                try {
-                  final msg = await saveImage(img.bytes, img.filename);
-                  if (msg != null) _toast(msg);
-                } catch (e) {
-                  _toast('Could not save: $e');
-                }
-              },
-              icon: const Icon(Icons.download),
-              label: const Text('Save'),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: () async {
+                    try {
+                      final msg = await saveImage(img.bytes, img.filename);
+                      if (msg != null) _toast(msg);
+                    } catch (e) {
+                      _toast('Could not save: $e');
+                    }
+                  },
+                  icon: const Icon(Icons.download),
+                  label: const Text('Save'),
+                ),
+                Builder(
+                  builder: (btnContext) => OutlinedButton.icon(
+                    onPressed: () => shareImage(btnContext, img.bytes, img.filename),
+                    icon: const Icon(Icons.ios_share),
+                    label: const Text('Share'),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    setState(() => _prompt.text = img.prompt);
+                    _toast('Prompt restored');
+                  },
+                  icon: const Icon(Icons.replay),
+                  label: const Text('Reuse prompt'),
+                ),
+              ],
             ),
-            Builder(
-              builder: (btnContext) => OutlinedButton.icon(
-                onPressed: () => shareImage(btnContext, img.bytes, img.filename),
-                icon: const Icon(Icons.ios_share),
-                label: const Text('Share'),
-              ),
-            ),
-            OutlinedButton.icon(
-              onPressed: () {
-                setState(() => _prompt.text = img.prompt);
-                _toast('Prompt restored');
-              },
-              icon: const Icon(Icons.replay),
-              label: const Text('Reuse prompt'),
-            ),
-          ]),
-        ),
-      ]);
+          ),
+        ],
+      );
     } else {
       content = Center(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.image_outlined, size: 72, color: theme.colorScheme.outline),
-          const SizedBox(height: 12),
-          Text(
-            c.status == ConnectionStatus.connected
-                ? 'Type a prompt and tap Generate'
-                : 'Connect to your ComfyUI server in Settings',
-            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.outline),
-          ),
-        ]),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.image_outlined, size: 72, color: theme.colorScheme.outline),
+            const SizedBox(height: 12),
+            Text(
+              c.status == ConnectionStatus.connected
+                  ? 'Type a prompt and tap Generate'
+                  : 'Connect to your ComfyUI server in Settings',
+              style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.outline),
+            ),
+          ],
+        ),
       );
     }
     return Container(color: theme.colorScheme.surfaceContainerLowest, child: content);
@@ -387,8 +442,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => c.select(img),
             child: Container(
               decoration: BoxDecoration(
-                border: Border.all(
-                    color: isSel ? Theme.of(context).colorScheme.primary : Colors.transparent, width: 2),
+                border: Border.all(color: isSel ? Theme.of(context).colorScheme.primary : Colors.transparent, width: 2),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: ClipRRect(
