@@ -113,6 +113,7 @@ class GenerationRequest {
     this.cfg,
     int? seed,
     this.batchSize = 1,
+    this.vae = 'auto',
   }) : seed = seed ?? randomSeed();
 
   final String checkpoint;
@@ -123,9 +124,49 @@ class GenerationRequest {
   final double? cfg; // null = preset default
   final int seed;
   final int batchSize;
+  final String vae; // 'auto', 'builtin', or a file from models/vae
 
   static final _rng = Random.secure();
   static int randomSeed() => _rng.nextInt(1 << 32) * 1000 + _rng.nextInt(1000);
+}
+
+/// Builds the standard ComfyUI text-to-image graph (API format).
+///
+/// [samplers] / [schedulers] are the names the server supports; when the
+/// preset's choice is missing we fall back to something that exists.
+/// Prefix used in the model list for models from models/diffusion_models (or unet).
+const unetPrefix = 'unet:';
+
+/// Other model files on the server that a workflow may need.
+class ServerAssets {
+  const ServerAssets({this.vaes = const [], this.textEncoders = const []});
+  final List<String> vaes;
+  final List<String> textEncoders;
+}
+
+String? _find(List<String> files, List<String> keys) {
+  for (final k in keys) {
+    for (final f in files) {
+      if (f.toLowerCase().contains(k)) return f;
+    }
+  }
+  return null;
+}
+
+/// Chooses a VAE file for a checkpoint, or null to use the one inside it.
+String? resolveVae(GenerationRequest r, ModelPreset preset, List<String> vaes) {
+  if (r.vae == 'builtin') return null;
+  if (r.vae != 'auto') return vaes.contains(r.vae) ? r.vae : null;
+  switch (preset.family) {
+    case 'SDXL':
+      return _find(vaes, ['sdxl-vae-fp16-fix', 'sdxl_vae_fp16', 'fp16-fix', 'fp16_fix', 'sdxl_vae', 'sdxl', 'xl_vae', 'xlvae']);
+    case 'SD 1.5':
+      return _find(vaes, ['ft-mse', 'ft_mse', '840000', 'vae-ft', 'sd15', 'sd-1.5']);
+    case 'Fast (turbo/lightning)':
+      return preset.baseSize >= 1024 ? _find(vaes, ['fp16-fix', 'fp16_fix', 'sdxl_vae']) : null;
+    default:
+      return null;
+  }
 }
 
 /// Builds the standard ComfyUI text-to-image graph (API format).
@@ -136,9 +177,14 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
   GenerationRequest r, {
   List<String> samplers = const [],
   List<String> schedulers = const [],
+  ServerAssets assets = const ServerAssets(),
 }) {
+  if (r.checkpoint.startsWith(unetPrefix)) {
+    return _buildFluxUnet(r, samplers: samplers, schedulers: schedulers, assets: assets);
+  }
   final preset = ModelPreset.forCheckpoint(r.checkpoint);
   final (w, h) = preset.sizeFor(r.aspect);
+  final vaeFile = resolveVae(r, preset, assets.vaes);
 
   String pick(String wanted, List<String> available, String fallback) {
     if (available.isEmpty || available.contains(wanted)) return wanted;
@@ -151,6 +197,11 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
       'class_type': 'CheckpointLoaderSimple',
       'inputs': {'ckpt_name': r.checkpoint},
     },
+    if (vaeFile != null)
+      '10': {
+        'class_type': 'VAELoader',
+        'inputs': {'vae_name': vaeFile},
+      },
     '6': {
       'class_type': 'CLIPTextEncode',
       'inputs': {'text': r.prompt, 'clip': ['4', 1]},
@@ -180,13 +231,75 @@ Map<String, dynamic> buildTxt2ImgWorkflow(
     },
     '8': {
       'class_type': 'VAEDecode',
-      'inputs': {'samples': ['3', 0], 'vae': ['4', 2]},
+      'inputs': {'samples': ['3', 0], 'vae': vaeFile != null ? ['10', 0] : ['4', 2]},
     },
     '9': {
       'class_type': 'SaveImage',
       'inputs': {'filename_prefix': 'ComfyGen', 'images': ['8', 0]},
     },
   };
+}
+
+/// Flux from separate files: diffusion model + CLIP-L + T5 + ae VAE.
+Map<String, dynamic> _buildFluxUnet(
+  GenerationRequest r, {
+  required List<String> samplers,
+  required List<String> schedulers,
+  required ServerAssets assets,
+}) {
+  final unet = r.checkpoint.substring(unetPrefix.length);
+  final preset = ModelPreset.forCheckpoint(unet.toLowerCase().contains('flux') ? unet : 'flux $unet');
+  final (w, h) = preset.sizeFor(r.aspect);
+  final clipL = _find(assets.textEncoders, ['clip_l']);
+  final t5 = _find(assets.textEncoders, ['t5xxl_fp8', 't5xxl', 't5']);
+  final vae = r.vae != 'auto' && r.vae != 'builtin' && assets.vaes.contains(r.vae)
+      ? r.vae
+      : _find(assets.vaes, ['ae.', 'flux', 'ae_']);
+  final missing = [
+    if (clipL == null) 'clip_l.safetensors (models/text_encoders)',
+    if (t5 == null) 't5xxl (models/text_encoders)',
+    if (vae == null) 'ae.safetensors (models/vae)',
+  ];
+  if (missing.isNotEmpty) {
+    throw WorkflowFormatException('This Flux model needs: ${missing.join(', ')}');
+  }
+  return {
+    '12': {'class_type': 'UNETLoader', 'inputs': {'unet_name': unet, 'weight_dtype': 'default'}},
+    '11': {
+      'class_type': 'DualCLIPLoader',
+      'inputs': {'clip_name1': clipL, 'clip_name2': t5, 'type': 'flux'},
+    },
+    '10': {'class_type': 'VAELoader', 'inputs': {'vae_name': vae}},
+    '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': r.prompt, 'clip': ['11', 0]}},
+    '26': {'class_type': 'FluxGuidance', 'inputs': {'guidance': r.cfg ?? 3.5, 'conditioning': ['6', 0]}},
+    '7': {'class_type': 'CLIPTextEncode', 'inputs': {'text': '', 'clip': ['11', 0]}},
+    '5': {'class_type': 'EmptySD3LatentImage', 'inputs': {'width': w, 'height': h, 'batch_size': r.batchSize}},
+    '3': {
+      'class_type': 'KSampler',
+      'inputs': {
+        'seed': r.seed,
+        'steps': r.steps ?? preset.steps,
+        'cfg': 1.0,
+        'sampler_name': 'euler',
+        'scheduler': schedulers.isEmpty || schedulers.contains('simple') ? 'simple' : 'normal',
+        'denoise': 1.0,
+        'model': ['12', 0],
+        'positive': ['26', 0],
+        'negative': ['7', 0],
+        'latent_image': ['5', 0],
+      },
+    },
+    '8': {'class_type': 'VAEDecode', 'inputs': {'samples': ['3', 0], 'vae': ['10', 0]}},
+    '9': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'ComfyGen', 'images': ['8', 0]}},
+  };
+}
+
+/// Short label for the model list.
+String modelLabel(String id) {
+  final raw = id.startsWith(unetPrefix) ? id.substring(unetPrefix.length) : id;
+  final name = raw.split(RegExp(r'[\\/]')).last.replaceAll(RegExp(r'\.(safetensors|ckpt|gguf|pt|pth|sft)$'), '');
+  final family = id.startsWith(unetPrefix) ? 'Flux' : ModelPreset.forCheckpoint(raw).family;
+  return '$name  ·  $family';
 }
 
 class WorkflowFormatException implements Exception {

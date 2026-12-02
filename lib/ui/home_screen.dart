@@ -140,6 +140,21 @@ class _HomeScreenState extends State<HomeScreen> {
         onChanged: (_) => setState(() {}),
       ),
       const SizedBox(height: 12),
+      if (!c.useCustomWorkflow && c.checkpoints.isNotEmpty) ...[
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          key: ValueKey('model-${c.checkpoint}-${c.checkpoints.length}'),
+          initialValue: c.checkpoint,
+          decoration: const InputDecoration(
+              labelText: 'Model', border: OutlineInputBorder(), prefixIcon: Icon(Icons.memory)),
+          items: [
+            for (final ck in c.checkpoints)
+              DropdownMenuItem(value: ck, child: Text(modelLabel(ck), overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: c.generating ? null : c.setCheckpoint,
+        ),
+        const SizedBox(height: 12),
+      ],
       if (!c.useCustomWorkflow) ...[
         SegmentedButton<AspectChoice>(
           showSelectedIcon: false,
@@ -164,17 +179,18 @@ class _HomeScreenState extends State<HomeScreen> {
         if (c.useCustomWorkflow)
           const Text('Using your custom workflow. Change it in Settings.')
         else ...[
-          if (c.checkpoints.isNotEmpty)
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              initialValue: c.checkpoint,
-              decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
-              items: [
-                for (final ck in c.checkpoints)
-                  DropdownMenuItem(value: ck, child: Text(ck, overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: c.generating ? null : c.setCheckpoint,
-            ),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            key: ValueKey('vae-${c.vae}-${c.checkpoint}'),
+            initialValue: c.vae == 'auto' || c.vae == 'builtin' || c.assets.vaes.contains(c.vae) ? c.vae : 'auto',
+            decoration: const InputDecoration(labelText: 'VAE (fixes black or washed-out images)', border: OutlineInputBorder()),
+            items: [
+              DropdownMenuItem(value: 'auto', child: Text('Auto (${c.autoVaeLabel})', overflow: TextOverflow.ellipsis)),
+              const DropdownMenuItem(value: 'builtin', child: Text('Built into model')),
+              for (final v in c.assets.vaes) DropdownMenuItem(value: v, child: Text(v, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: c.generating ? null : (v) => c.setVae(v ?? 'auto'),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _negative,
@@ -224,16 +240,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 label: const Text('Generate', style: TextStyle(fontSize: 17)),
               ),
       ),
-      if (c.status == ConnectionStatus.connected) ...[
+      if (c.status == ConnectionStatus.connected && preset != null && !c.useCustomWorkflow) ...[
         const SizedBox(height: 8),
         Text(
-          c.useCustomWorkflow
-              ? 'Using your custom workflow'
-              : c.checkpoint == null
-                  ? 'No models found on the server'
-                  : 'Model: ${c.checkpoint!.replaceAll(RegExp(r'\.(safetensors|ckpt)$'), '')} · ${preset?.family ?? ''}',
+          'Auto settings: ${c.stepsOverride ?? preset.steps} steps · guidance ${(c.cfgOverride ?? preset.cfg).toStringAsFixed(1)} · '
+          '${preset.sampler}/${preset.scheduler} · VAE: ${c.vae == 'auto' ? c.autoVaeLabel : c.vae}',
           style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
-          overflow: TextOverflow.ellipsis,
         ),
       ],
       if (c.status == ConnectionStatus.failed && !c.generating) ...[

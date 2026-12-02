@@ -92,4 +92,21 @@ void main() {
       expect(isImageGenerationModel(ok), isTrue, reason: ok);
     }
   });
+
+  test('auto VAE picks fp16-fix for SDXL and builds Flux from separate files', () {
+    const assets = ServerAssets(
+        vaes: ['ae.safetensors', 'sdxl-vae-fp16-fix.safetensors', 'vae-ft-mse-840000.safetensors'],
+        textEncoders: ['clip_l.safetensors', 't5xxl_fp8_e4m3fn.safetensors']);
+    final xl = buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'juggernautXL.safetensors', prompt: 'p'), assets: assets);
+    expect(xl['10']['inputs']['vae_name'], 'sdxl-vae-fp16-fix.safetensors');
+    expect(xl['8']['inputs']['vae'], ['10', 0]);
+    final builtin = buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'juggernautXL.safetensors', prompt: 'p', vae: 'builtin'), assets: assets);
+    expect(builtin.containsKey('10'), isFalse);
+    final flux = buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'unet:flux1-dev.safetensors', prompt: 'p'), assets: assets);
+    expect(flux['12']['inputs']['unet_name'], 'flux1-dev.safetensors');
+    expect(flux['11']['inputs']['clip_name2'], 't5xxl_fp8_e4m3fn.safetensors');
+    expect(flux['10']['inputs']['vae_name'], 'ae.safetensors');
+    expect(() => buildTxt2ImgWorkflow(GenerationRequest(checkpoint: 'unet:flux1-dev.safetensors', prompt: 'p')),
+        throwsA(isA<WorkflowFormatException>()));
+  });
 }

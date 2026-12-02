@@ -39,6 +39,8 @@ class AppController extends ChangeNotifier {
   String? connectionError;
   ServerInfo? serverInfo;
   List<String> checkpoints = const [];
+  ServerAssets assets = const ServerAssets();
+  String vae = 'auto';
   List<String> samplers = const [];
   List<String> schedulers = const [];
 
@@ -62,10 +64,13 @@ class AppController extends ChangeNotifier {
     useCustomWorkflow = _prefs.getBool('useCustom') ?? false;
     customWorkflowJson = _prefs.getString('customJson') ?? '';
     lastPrompt = _prefs.getString('lastPrompt') ?? '';
+    vae = _prefs.getString('vae') ?? 'auto';
     if (serverAddress.isNotEmpty) unawaited(connect());
   }
 
-  ModelPreset? get preset => checkpoint == null ? null : ModelPreset.forCheckpoint(checkpoint!);
+  ModelPreset? get preset => checkpoint == null
+      ? null
+      : ModelPreset.forCheckpoint(checkpoint!.startsWith(unetPrefix) ? 'flux ${checkpoint!}' : checkpoint!);
 
   /// Connects to the server and discovers models / samplers.
   Future<bool> connect([String? address]) async {
@@ -91,9 +96,17 @@ class AppController extends ChangeNotifier {
         client.checkpoints(),
         client.comboOptions('KSampler', 'sampler_name'),
         client.comboOptions('KSampler', 'scheduler'),
+        client.comboOptions('UNETLoader', 'unet_name'),
+        client.comboOptions('VAELoader', 'vae_name'),
+        client.comboOptions('CLIPLoader', 'clip_name'),
       ]);
+      assets = ServerAssets(vaes: results[4], textEncoders: results[5]);
       final usable = results[0].where(isImageGenerationModel).toList();
-      checkpoints = usable.isEmpty ? results[0] : usable;
+      final fluxUnets = results[3]
+          .where((u) => u.toLowerCase().contains('flux') && isImageGenerationModel(u))
+          .map((u) => '$unetPrefix$u');
+      checkpoints = [...(usable.isEmpty ? results[0] : usable), ...fluxUnets]
+        ..sort((a, b) => modelLabel(a).toLowerCase().compareTo(modelLabel(b).toLowerCase()));
       samplers = results[1];
       schedulers = results[2];
       if (checkpoint == null || !checkpoints.contains(checkpoint)) {
@@ -115,6 +128,21 @@ class AppController extends ChangeNotifier {
     checkpoint = value;
     if (value != null) _prefs.setString('checkpoint', value);
     notifyListeners();
+  }
+
+  void setVae(String value) {
+    vae = value;
+    _prefs.setString('vae', value);
+    notifyListeners();
+  }
+
+  /// Which VAE "Auto" will use for the current model, for display.
+  String get autoVaeLabel {
+    final ck = checkpoint;
+    if (ck == null) return '';
+    final r = GenerationRequest(checkpoint: ck, prompt: '');
+    if (ck.startsWith(unetPrefix)) return 'Flux ae';
+    return resolveVae(r, ModelPreset.forCheckpoint(ck), assets.vaes) ?? 'built into model';
   }
 
   void setAspect(AspectChoice value) {
@@ -194,9 +222,11 @@ class AppController extends ChangeNotifier {
             aspect: aspect,
             steps: stepsOverride,
             cfg: cfgOverride,
+            vae: vae,
           ),
           samplers: samplers,
           schedulers: schedulers,
+          assets: assets,
         );
       }
       await for (final event in client.generate(workflow)) {
