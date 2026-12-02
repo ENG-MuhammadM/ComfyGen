@@ -184,3 +184,284 @@ class ServerDownloader {
     return '${entry['msg'] ?? entry['message'] ?? r}';
   }
 }
+
+// ---------------------------------------------------------------------------
+// Categories, "on server" detection and required companion files.
+// Same rules as the Mac app.
+
+const _keptTypes = {
+  'checkpoint',
+  'diffusion_model',
+  'unclip',
+  'lora',
+  'vae',
+  'clip',
+  'clip_vision',
+  'upscale',
+  'framepacki2v',
+};
+
+const _defaultFolder = {
+  'checkpoint': 'checkpoints',
+  'unclip': 'checkpoints',
+  'diffusion_model': 'diffusion_models',
+  'framepacki2v': 'diffusion_models',
+  'lora': 'loras',
+  'vae': 'vae',
+  'clip': 'text_encoders',
+  'clip_vision': 'clip_vision',
+  'upscale': 'upscale_models',
+};
+
+extension CatalogModelInfo on CatalogModel {
+  String get typeLc => type.toLowerCase();
+
+  bool get keep =>
+      _keptTypes.contains(typeLc) && (filename.toLowerCase().endsWith('.safetensors') || typeLc == 'upscale');
+
+  /// Top-level models folder and sub-path inside it.
+  (String, String) get location {
+    if (savePath.isEmpty || savePath == 'default') return (_defaultFolder[typeLc] ?? 'checkpoints', '');
+    final parts = savePath.replaceAll('\\', '/').split('/');
+    var folder = parts.first;
+    if (folder == 'clip') folder = 'text_encoders';
+    if (folder == 'unet') folder = 'diffusion_models';
+    return (folder, parts.skip(1).join('/'));
+  }
+
+  String get category {
+    switch (typeLc) {
+      case 'lora':
+        return 'LoRAs';
+      case 'vae':
+        return 'VAEs';
+      case 'clip':
+        return 'Text encoders';
+      case 'clip_vision':
+        return 'Vision encoders';
+      case 'upscale':
+        return 'Upscalers';
+    }
+    final b = base.toLowerCase();
+    final f = filename.toLowerCase();
+    bool any(List<String> keys, String s) => keys.any(s.contains);
+    if (any(['supir', 'upscale'], b) || any(['supir'], f)) return 'Upscalers';
+    if (any(['lotus', 'depth-fm'], b)) return 'Other';
+    if (any(['qwen-image-edit', 'omnigen2', 'lbm'], b) || savePath.toLowerCase().contains('inpaint')) {
+      return 'Image editing';
+    }
+    if (b.startsWith('ltx') || any(['ti2v'], b) || any(['ti2v'], f)) return 'Text or image to video';
+    if (any(['svd', 'dynamicrafter', 'tooncrafter', 'motionctrl', 'framepack'], b) ||
+        any(['i2v', 'image_to_video', 'video2world'], f)) {
+      return 'Image to video';
+    }
+    if (b.startsWith('wan') ||
+        b.startsWith('hunyuan video') ||
+        b.startsWith('hunyuanvideo') ||
+        b.startsWith('cosmos')) {
+      return 'Text to video';
+    }
+    return 'Image models';
+  }
+
+  String get section => base.isEmpty ? 'Other' : base;
+
+  bool onServer(Map<String, List<String>> folders) {
+    final (folder, sub) = location;
+    final files = folders[folder] ?? const [];
+    final want = sub.isEmpty ? filename : '$sub/$filename';
+    return files.any((f) => f.replaceAll('\\', '/') == want);
+  }
+}
+
+const categoryOrder = [
+  'Image models',
+  'Image editing',
+  'Text to video',
+  'Image to video',
+  'Text or image to video',
+  'LoRAs',
+  'Text encoders',
+  'VAEs',
+  'Vision encoders',
+  'Upscalers',
+  'Other',
+];
+
+/// One companion file a model needs.
+class Need {
+  const Need(this.label, this.any, {this.pick});
+  final String label;
+  final List<String> any; // server file name prefixes that satisfy it
+  final String? pick; // catalog filename (prefix) to offer
+}
+
+class Requirements {
+  Requirements({this.needs = const [], this.note});
+  final List<Need> needs;
+  final String? note;
+}
+
+Requirements requirementsFor(CatalogModel m) {
+  final b = m.base.toLowerCase();
+  final f = m.filename.toLowerCase();
+  final t = m.typeLc;
+  const umt5 = Need('UMT5 text encoder', ['umt5_xxl', 'umt5-xxl'], pick: 'umt5_xxl_fp8_e4m3fn_scaled');
+  const t5 = Need('T5-XXL text encoder', ['t5xxl'], pick: 't5xxl_fp8_e4m3fn');
+  if (t == 'lora') return Requirements(note: 'Only works with a ${m.base.isEmpty ? 'matching' : m.base} model');
+  if (['kolors', 'supir', 'dynamicrafter', 'tooncrafter', 'motionctrl', 'depth-fm', 'lbm'].any(b.contains)) {
+    return Requirements(note: 'Needs custom nodes on the server');
+  }
+  if (t != 'diffusion_model' && t != 'checkpoint' && t != 'unclip' && t != 'framepacki2v') return Requirements();
+  if (b.startsWith('flux.1') && t == 'diffusion_model') {
+    return Requirements(
+      needs: const [
+        Need('CLIP-L text encoder', ['clip_l.'], pick: 'clip_l.safetensors'),
+        t5,
+        Need('FLUX VAE (ae)', ['ae.safetensors'], pick: 'ae.safetensors'),
+      ],
+    );
+  }
+  if (b.startsWith('wan2.2') && f.contains('ti2v')) {
+    return Requirements(
+      needs: const [
+        umt5,
+        Need('Wan 2.2 VAE', ['wan2.2_vae']),
+      ],
+    );
+  }
+  if (b.startsWith('wan')) {
+    final needs = <Need>[
+      umt5,
+      const Need('Wan VAE', ['wan_2.1_vae', 'wan2_1_vae'], pick: 'wan_2.1_vae'),
+    ];
+    if (f.contains('_noise_')) {
+      final partner = f.contains('high_noise')
+          ? m.filename.replaceAll('high_noise', 'low_noise')
+          : m.filename.replaceAll('low_noise', 'high_noise');
+      needs.add(Need('Partner model', [partner], pick: partner));
+    } else if (f.contains('_i2v_')) {
+      needs.add(const Need('CLIP vision H', ['clip_vision_h'], pick: 'clip_vision_h'));
+    }
+    return Requirements(needs: needs);
+  }
+  if (b.startsWith('qwen-image')) {
+    return Requirements(
+      needs: const [
+        Need('Qwen 2.5 VL text encoder', ['qwen_2.5_vl'], pick: 'qwen_2.5_vl_7b_fp8_scaled'),
+        Need('Qwen-Image VAE', ['qwen_image_vae'], pick: 'qwen_image_vae'),
+      ],
+    );
+  }
+  if (b.startsWith('omnigen2')) {
+    return Requirements(
+      needs: const [
+        Need('Qwen 2.5 VL text encoder', ['qwen_2.5_vl_fp16'], pick: 'qwen_2.5_vl_fp16'),
+        Need('VAE (ae)', ['ae.safetensors'], pick: 'ae.safetensors'),
+      ],
+    );
+  }
+  if (b.startsWith('hunyuan video') || b.startsWith('hunyuanvideo')) {
+    return Requirements(
+      needs: [
+        const Need('CLIP-L text encoder', ['clip_l.'], pick: 'clip_l.safetensors'),
+        const Need('LLaVA-Llama3 text encoder', ['llava_llama3_fp'], pick: 'llava_llama3_fp8_scaled'),
+        const Need('Hunyuan Video VAE', ['hunyuan_video_vae'], pick: 'hunyuan_video_vae'),
+        if (f.contains('image_to_video'))
+          const Need('LLaVA-Llama3 vision', ['llava_llama3_vision'], pick: 'llava_llama3_vision'),
+      ],
+    );
+  }
+  if (b.startsWith('ltx-2.5') && t == 'diffusion_model') {
+    return Requirements(
+      needs: const [
+        Need('Gemma text encoder', ['gemma4-12b-with-proj-ltx-2.5'], pick: 'gemma4-12b-with-proj-ltx-2.5'),
+        Need('LTX 2.5 video VAE', ['ltx-2.5-video-vae'], pick: 'ltx-2.5-video-vae'),
+        Need('LTX 2.5 audio VAE', ['ltx-2.5-audio-vae'], pick: 'ltx-2.5-audio-vae'),
+      ],
+    );
+  }
+  if (b.startsWith('ltx-2'))
+    return Requirements(
+      needs: const [
+        Need('Gemma 3 12B text encoder', ['gemma_3_12b']),
+      ],
+    );
+  if (b.startsWith('ltx') && t == 'checkpoint') {
+    return Requirements(
+      needs: const [
+        Need('T5-XXL text encoder', ['t5xxl'], pick: 't5xxl_fp8_e4m3fn_scaled'),
+      ],
+    );
+  }
+  if (b.startsWith('cosmos-1.0')) {
+    return Requirements(
+      needs: const [
+        Need('Old T5-XXL text encoder', ['oldt5_xxl']),
+        Need('Cosmos VAE', ['cosmos_cv8x8x8'], pick: 'cosmos_cv8x8x8'),
+      ],
+    );
+  }
+  if (b.startsWith('pixart-alpha')) {
+    return Requirements(
+      needs: const [
+        t5,
+        Need('SD VAE (ft-mse)', ['vae-ft-mse'], pick: 'vae-ft-mse'),
+      ],
+    );
+  }
+  if (b.startsWith('pixart-sigma')) {
+    return Requirements(
+      needs: const [
+        t5,
+        Need('SDXL VAE', ['sdxl_vae'], pick: 'sdxl_vae'),
+      ],
+    );
+  }
+  if (b.contains('stable cascade') || b.contains('stable-cascade')) {
+    final partner = f.contains('stage_b') ? 'stage_c' : 'stage_b';
+    if (t == 'checkpoint')
+      return Requirements(
+        needs: [
+          Need('Stable Cascade $partner', [partner], pick: partner),
+        ],
+      );
+    return Requirements(
+      needs: [
+        const Need('Stable Cascade stage A', ['stage_a'], pick: 'stage_a'),
+        const Need('Stable Cascade text encoder', ['model.safetensors'], pick: 'model.safetensors'),
+        Need('Stable Cascade $partner', [partner], pick: partner),
+      ],
+    );
+  }
+  if (f.contains('refiner') && b.contains('sdxl')) {
+    return Requirements(
+      needs: const [
+        Need('SDXL base', ['sd_xl_base'], pick: 'sd_xl_base'),
+      ],
+    );
+  }
+  return Requirements();
+}
+
+/// Resolution of one [Need] against the server and the catalog.
+class NeedStatus {
+  NeedStatus(this.need, {required this.onServer, this.offer});
+  final Need need;
+  final bool onServer;
+  final CatalogModel? offer; // null when not on the list
+}
+
+List<NeedStatus> resolveNeeds(CatalogModel m, List<CatalogModel> catalog, Set<String> serverNames) {
+  final lower = serverNames.map((s) => s.toLowerCase().split('/').last).toSet();
+  return [
+    for (final n in requirementsFor(m).needs)
+      NeedStatus(
+        n,
+        onServer: lower.any((s) => n.any.any((p) => s.startsWith(p.toLowerCase()))),
+        offer: n.pick == null
+            ? null
+            : catalog.where((c) => c.filename.toLowerCase().startsWith(n.pick!.toLowerCase())).firstOrNull,
+      ),
+  ];
+}

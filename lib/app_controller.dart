@@ -65,6 +65,7 @@ class AppController extends ChangeNotifier {
   ComfyClient? _client;
   ComfyClient? get client => _client;
   Set<String> serverFileNames = {};
+  Map<String, List<String>> serverFolders = {};
   ConnectionStatus status = ConnectionStatus.notConfigured;
   String? connectionError;
   ServerInfo? serverInfo;
@@ -157,7 +158,20 @@ class AppController extends ChangeNotifier {
         client.comboOptions('VAELoader', 'vae_name'),
         client.comboOptions('CLIPLoader', 'clip_name'),
         client.comboOptions('LoraLoaderModelOnly', 'lora_name'),
+        client.comboOptions('CLIPVisionLoader', 'clip_name'),
+        client.comboOptions('UpscaleModelLoader', 'model_name'),
+        client.comboOptions('LatentUpscaleModelLoader', 'model_name'),
       ]);
+      serverFolders = {
+        'checkpoints': results[0],
+        'diffusion_models': results[3],
+        'vae': results[4],
+        'text_encoders': results[5],
+        'loras': results[6],
+        'clip_vision': results[7],
+        'upscale_models': results[8],
+        'latent_upscale_models': results[9],
+      };
       final files = ServerFiles(
         ckpt: results[0],
         unet: results[3],
@@ -165,7 +179,9 @@ class AppController extends ChangeNotifier {
         clip: results[5],
         lora: results[6],
       );
-      serverFileNames = {for (final l in results.take(7)) ...l.map((f) => f.split(RegExp(r'[\\/]')).last)};
+      serverFileNames = {
+        for (final l in [results[0], ...results.skip(3)]) ...l.map((f) => f.split(RegExp(r'[\\/]')).last),
+      };
       final ready = recipes.where((r) => r.availableOn(files)).toList();
       final used = ServerFiles.usedBy(ready);
       assets = ServerAssets(vaes: results[4], textEncoders: results[5]);

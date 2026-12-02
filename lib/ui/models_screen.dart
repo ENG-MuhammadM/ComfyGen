@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../comfy/comfy_client.dart';
 import '../comfy/model_store.dart';
 
 /// Find new models on Hugging Face and download them onto the ComfyUI server.
@@ -57,7 +58,6 @@ class _HfBrowseState extends State<_HfBrowse> {
       ),
     );
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -214,60 +214,130 @@ class _CatalogTabState extends State<_CatalogTab> {
   List<CatalogModel>? _all;
   String? _error;
   String _filter = '';
+  String _category = categoryOrder.first;
   final _running = <String, String>{}; // filename -> status text
-  Timer? _poll;
+  final _polls = <Timer>[];
 
   @override
   void initState() {
     super.initState();
     fetchManagerCatalog().then(
-      (l) => mounted ? setState(() => _all = l.reversed.toList()) : null,
+      (l) => mounted ? setState(() => _all = l.where((m) => m.keep).toList()) : null,
       onError: (Object e) => mounted ? setState(() => _error = '$e') : null,
     );
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
+    for (final t in _polls) {
+      t.cancel();
+    }
     super.dispose();
   }
 
-  bool _installed(CatalogModel m) => widget.controller.serverFileNames.contains(m.filename);
+  bool _installed(CatalogModel m) => m.onServer(widget.controller.serverFolders);
 
   Future<void> _download(CatalogModel m) async {
     final client = widget.controller.client;
-    if (client == null) return;
+    final all = _all;
+    if (client == null || all == null) return;
+    final req = requirementsFor(m);
+    final needs = resolveNeeds(m, all, widget.controller.serverFileNames);
+    final ticked = {
+      for (final n in needs)
+        if (!n.onServer && n.offer != null) n.offer!.filename: true,
+    };
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Download to your server?'),
-        content: Text('${m.name}\n${m.filename}${m.size.isNotEmpty ? ' (${m.size})' : ''}\ninto models/${m.savePath}'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Download')),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Download to your server?'),
+          content: SizedBox(
+            width: 520,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(m.name, style: Theme.of(ctx).textTheme.titleSmall),
+                Text('${m.filename}${m.size.isNotEmpty ? ' (${m.size})' : ''} → models/${m.savePath}'),
+                if (req.note != null) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Icon(Icons.info_outline, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(req.note!)),
+                    ],
+                  ),
+                ],
+                if (needs.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Also needed to run it', style: Theme.of(ctx).textTheme.titleSmall),
+                  for (final n in needs)
+                    if (n.onServer)
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.check_circle, color: Colors.green),
+                        title: Text(n.need.label),
+                        subtitle: const Text('Already on your server'),
+                      )
+                    else if (n.offer != null)
+                      CheckboxListTile(
+                        dense: true,
+                        value: ticked[n.offer!.filename] ?? false,
+                        onChanged: (v) => setD(() => ticked[n.offer!.filename] = v ?? false),
+                        title: Text(n.need.label),
+                        subtitle: Text('${n.offer!.filename}${n.offer!.size.isNotEmpty ? ' (${n.offer!.size})' : ''}'),
+                      )
+                    else
+                      ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.warning_amber, color: Colors.orange),
+                        title: Text(n.need.label),
+                        subtitle: const Text("Not on the Manager list; you'll need to add it yourself"),
+                      ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Download')),
+          ],
+        ),
       ),
     );
     if (ok != true) return;
+    final extras = [
+      for (final n in needs)
+        if (!n.onServer && n.offer != null && (ticked[n.offer!.filename] ?? false)) n.offer!,
+    ];
+    for (final item in [m, ...extras]) {
+      await _queue(client, item);
+    }
+  }
+
+  Future<void> _queue(ComfyClient client, CatalogModel m) async {
     final dl = ServerDownloader(client);
     try {
       final uiId = await dl.download(m);
       setState(() => _running[m.filename] = 'Downloading on server…');
-      final timer = Timer.periodic(const Duration(seconds: 4), (t) async {
-        try {
-          final r = await dl.result(uiId);
-          if (r == null || !mounted) return;
-          t.cancel();
-          if (r == 'success') {
-            await widget.controller.connect();
-            setState(() => _running.remove(m.filename));
-            _toast('${m.name} is on your server. Model list refreshed.');
-          } else {
-            setState(() => _running[m.filename] = 'Failed: $r');
-          }
-        } catch (_) {}
-      });
-      _poll = timer;
+      _polls.add(
+        Timer.periodic(const Duration(seconds: 4), (t) async {
+          try {
+            final r = await dl.result(uiId);
+            if (r == null || !mounted) return;
+            t.cancel();
+            if (r == 'success') {
+              await widget.controller.connect();
+              setState(() => _running.remove(m.filename));
+              _toast('${m.name} is on your server. Model list refreshed.');
+            } else {
+              setState(() => _running[m.filename] = 'Failed: $r');
+            }
+          } catch (_) {}
+        }),
+      );
     } catch (e) {
       setState(() => _running[m.filename] = 'Failed: $e');
     }
@@ -278,67 +348,102 @@ class _CatalogTabState extends State<_CatalogTab> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final all = _all;
-    final shown = all == null
-        ? const <CatalogModel>[]
-        : all.where((m) => _filter.isEmpty || m.matches(_filter)).toList();
+    final all = _all ?? const <CatalogModel>[];
+    final searching = _filter.isNotEmpty;
+    final shown = all.where((m) => searching ? m.matches(_filter) : m.category == _category).toList();
+    // Group by base.
+    final groups = <String, List<CatalogModel>>{};
+    for (final m in shown) {
+      groups.putIfAbsent(searching ? m.category : m.section, () => []).add(m);
+    }
+    final keys = groups.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final counts = <String, int>{};
+    for (final m in all) {
+      counts[m.category] = (counts[m.category] ?? 0) + 1;
+    }
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
+        constraints: const BoxConstraints(maxWidth: 960),
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: TextField(
                 onChanged: (t) => setState(() => _filter = t.trim()),
                 decoration: const InputDecoration(
                   border: OutlineInputBorder(),
                   prefixIcon: Icon(Icons.search),
-                  hintText: 'Filter, e.g. "flux", "wan", "lora", "vae"…',
+                  hintText: 'Search all models, e.g. "flux", "wan 2.2", "qwen"…',
                   helperText: "ComfyUI-Manager's model list: the models your server is allowed to download",
                 ),
               ),
             ),
-            if (all == null && _error == null) const LinearProgressIndicator(),
+            if (!searching)
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  children: [
+                    for (final c in categoryOrder)
+                      if ((counts[c] ?? 0) > 0)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: ChoiceChip(
+                            label: Text('$c (${counts[c]})'),
+                            selected: _category == c,
+                            onSelected: (_) => setState(() => _category = c),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            if (_all == null && _error == null) const LinearProgressIndicator(),
             if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text(_error!)),
             Expanded(
-              child: ListView.separated(
-                itemCount: shown.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  final m = shown[i];
-                  final status = _running[m.filename];
-                  final installed = _installed(m);
-                  return ListTile(
-                    title: Text(m.name),
-                    subtitle: Text(
-                      [
-                        if (m.type.isNotEmpty) m.type,
-                        if (m.base.isNotEmpty) m.base,
-                        if (m.size.isNotEmpty) m.size,
-                        'models/${m.savePath}',
-                        ?status,
-                      ].join(' · '),
-                      style: status != null && status.startsWith('Failed')
-                          ? TextStyle(color: theme.colorScheme.error)
-                          : null,
+              child: ListView(
+                children: [
+                  for (final k in keys) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text(k, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
                     ),
-                    trailing: installed
-                        ? const Chip(label: Text('Installed'), avatar: Icon(Icons.check, size: 16))
-                        : status != null && !status.startsWith('Failed')
-                        ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-                        : FilledButton.tonalIcon(
-                            onPressed: () => _download(m),
-                            icon: const Icon(Icons.download),
-                            label: const Text('To server'),
-                          ),
-                  );
-                },
+                    for (final m in groups[k]!) _tile(m, theme),
+                  ],
+                ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _tile(CatalogModel m, ThemeData theme) {
+    final status = _running[m.filename];
+    final installed = _installed(m);
+    final req = requirementsFor(m);
+    return ListTile(
+      title: Text(m.name),
+      subtitle: Text(
+        [
+          m.filename,
+          if (m.size.isNotEmpty) m.size,
+          if (req.needs.isNotEmpty) 'needs ${req.needs.length} more file${req.needs.length == 1 ? '' : 's'}',
+          ?req.note,
+          ?status,
+        ].join(' · '),
+        style: status != null && status.startsWith('Failed') ? TextStyle(color: theme.colorScheme.error) : null,
+      ),
+      trailing: installed
+          ? const Chip(label: Text('On server'), avatar: Icon(Icons.check, size: 16))
+          : status != null && !status.startsWith('Failed')
+          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+          : FilledButton.tonalIcon(
+              onPressed: () => _download(m),
+              icon: const Icon(Icons.download),
+              label: const Text('To server'),
+            ),
     );
   }
 }
