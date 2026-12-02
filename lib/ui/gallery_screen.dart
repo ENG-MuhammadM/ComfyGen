@@ -42,8 +42,11 @@ class _Cache {
 
 /// Everything ComfyGen made on the server, from any computer, newest first.
 class GalleryScreen extends StatefulWidget {
-  const GalleryScreen({super.key, required this.controller});
+  const GalleryScreen({super.key, required this.controller, this.pickImage = false});
   final AppController controller;
+
+  /// Pick mode: shows images only, and tapping one returns (bytes, filename).
+  final bool pickImage;
 
   @override
   State<GalleryScreen> createState() => _GalleryScreenState();
@@ -51,7 +54,7 @@ class GalleryScreen extends StatefulWidget {
 
 class _GalleryScreenState extends State<GalleryScreen> {
   List<String> _items = _Cache.loadIndex();
-  String _filter = 'All';
+  late String _filter = widget.pickImage ? 'Images' : 'All';
   bool _syncing = false;
   String? _error;
   Timer? _timer;
@@ -89,7 +92,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   List<String> get _shown => _items.where((p) => _filter == 'All' || (_filter == 'Videos') == _isVideo(p)).toList();
 
-  void _open(int index) {
+  Future<void> _open(int index) async {
+    if (widget.pickImage) {
+      final path = _shown[index];
+      try {
+        final b = await _load(widget.controller, path);
+        if (b != null && mounted) Navigator.of(context).pop((b, path.split('/').last));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => _Viewer(items: _shown, index: index, controller: widget.controller),
@@ -102,7 +115,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final shown = _shown;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Gallery'),
+        title: Text(widget.pickImage ? 'Pick a start image' : 'Gallery'),
         actions: [
           IconButton(
             tooltip: 'Sync with the server',
@@ -115,18 +128,19 @@ class _GalleryScreenState extends State<GalleryScreen> {
       ),
       body: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'All', label: Text('All')),
-                ButtonSegment(value: 'Images', label: Text('Images'), icon: Icon(Icons.image_outlined)),
-                ButtonSegment(value: 'Videos', label: Text('Videos'), icon: Icon(Icons.movie_outlined)),
-              ],
-              selected: {_filter},
-              onSelectionChanged: (s) => setState(() => _filter = s.first),
+          if (!widget.pickImage)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'All', label: Text('All')),
+                  ButtonSegment(value: 'Images', label: Text('Images'), icon: Icon(Icons.image_outlined)),
+                  ButtonSegment(value: 'Videos', label: Text('Videos'), icon: Icon(Icons.movie_outlined)),
+                ],
+                selected: {_filter},
+                onSelectionChanged: (s) => setState(() => _filter = s.first),
+              ),
             ),
-          ),
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.orange)),
           Expanded(
             child: shown.isEmpty

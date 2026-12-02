@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -91,6 +93,12 @@ class _HomeScreenState extends State<HomeScreen> {
     final options = <String, Future<void> Function()>{
       if (c.selected != null && !c.selected!.isVideo)
         'Use the current result': () async => c.setStartImage(c.selected!.bytes, c.selected!.filename),
+      'Choose from the Gallery…': () async {
+        final picked = await Navigator.of(
+          context,
+        ).push<(Uint8List, String)>(MaterialPageRoute(builder: (_) => GalleryScreen(controller: c, pickImage: true)));
+        if (picked != null) c.setStartImage(picked.$1, picked.$2);
+      },
       'Choose a file…': () async {
         final f = await openFile(
           acceptedTypeGroups: const [
