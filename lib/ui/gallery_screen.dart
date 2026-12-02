@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import 'glass.dart';
 import 'save_image.dart';
 import 'video_view.dart';
 
@@ -236,26 +237,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
                             child: _Thumb(path: shown[i], controller: widget.controller),
                           ),
                           if (!widget.pickImage)
-                            Positioned(
-                              top: 2,
-                              right: 2,
-                              child: Row(
-                                children: [
-                                  IconButton.filledTonal(
-                                    tooltip: _pinned.contains(shown[i]) ? 'Unpin' : 'Pin',
-                                    iconSize: 18,
-                                    icon: Icon(_pinned.contains(shown[i]) ? Icons.push_pin : Icons.push_pin_outlined),
-                                    onPressed: () =>
-                                        _pinned.contains(shown[i]) ? _change(unpin: shown[i]) : _change(pin: shown[i]),
-                                  ),
-                                  IconButton.filledTonal(
-                                    tooltip: 'Delete',
-                                    iconSize: 18,
-                                    icon: const Icon(Icons.delete_outline),
-                                    onPressed: () => _confirmDelete(shown[i]),
-                                  ),
-                                ],
-                              ),
+                            _HoverActions(
+                              pinned: _pinned.contains(shown[i]),
+                              onPin: () =>
+                                  _pinned.contains(shown[i]) ? _change(unpin: shown[i]) : _change(pin: shown[i]),
+                              onDelete: () => _confirmDelete(shown[i]),
                             ),
                         ],
                       ),
@@ -412,6 +398,76 @@ class _ViewerState extends State<_Viewer> {
               ? VideoView(key: ValueKey(_i), bytes: b, filename: _name)
               : InteractiveViewer(child: Image.memory(b)),
         ),
+      ),
+    );
+  }
+}
+
+/// Small glass pin/delete buttons that appear while the mouse is over a tile.
+/// A pinned tile keeps a small pin badge so it stays recognisable.
+class _HoverActions extends StatefulWidget {
+  const _HoverActions({required this.pinned, required this.onPin, required this.onDelete});
+  final bool pinned;
+  final VoidCallback onPin;
+  final VoidCallback onDelete;
+
+  @override
+  State<_HoverActions> createState() => _HoverActionsState();
+}
+
+class _HoverActionsState extends State<_HoverActions> {
+  bool _hover = false;
+
+  Widget _btn(String tip, IconData icon, VoidCallback onTap) => Tooltip(
+    message: tip,
+    child: GestureDetector(
+      onTap: onTap,
+      child: Glass(
+        radius: 14,
+        blur: 12,
+        padding: const EdgeInsets.all(6),
+        child: Icon(icon, size: 16, color: sandInk),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 6,
+            right: 6,
+            child: AnimatedOpacity(
+              opacity: _hover ? 1 : 0,
+              duration: const Duration(milliseconds: 150),
+              child: IgnorePointer(
+                ignoring: !_hover,
+                child: Row(
+                  children: [
+                    _btn(
+                      widget.pinned ? 'Unpin' : 'Pin',
+                      widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      widget.onPin,
+                    ),
+                    const SizedBox(width: 6),
+                    _btn('Delete', Icons.delete_outline, widget.onDelete),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (widget.pinned && !_hover)
+            const Positioned(
+              top: 6,
+              left: 6,
+              child: Glass(radius: 12, blur: 12, padding: EdgeInsets.all(4), child: Icon(Icons.push_pin, size: 12)),
+            ),
+        ],
       ),
     );
   }
