@@ -110,49 +110,77 @@ class ModelSearch {
   }
 }
 
-/// Downloads models onto the ComfyUI server through ComfyUI-Manager's queue.
+/// One entry of ComfyUI-Manager's curated model list (the only models it will download).
+class CatalogModel {
+  CatalogModel(this.raw);
+  final Map<String, dynamic> raw;
+  String get name => '${raw['name'] ?? raw['filename']}';
+  String get type => '${raw['type'] ?? ''}';
+  String get base => '${raw['base'] ?? ''}';
+  String get filename => '${raw['filename'] ?? ''}';
+  String get savePath => '${raw['save_path'] ?? 'default'}';
+  String get description => '${raw['description'] ?? ''}';
+  String get size => '${raw['size'] ?? ''}';
+  bool matches(String q) {
+    final t = q.toLowerCase();
+    return name.toLowerCase().contains(t) ||
+        filename.toLowerCase().contains(t) ||
+        base.toLowerCase().contains(t) ||
+        type.toLowerCase().contains(t) ||
+        description.toLowerCase().contains(t);
+  }
+}
+
+/// ComfyUI-Manager's public model list.
+Future<List<CatalogModel>> fetchManagerCatalog({http.Client? client}) async {
+  final c = client ?? http.Client();
+  final res = await c
+      .get(Uri.parse('https://raw.githubusercontent.com/Comfy-Org/ComfyUI-Manager/main/model-list.json'))
+      .timeout(const Duration(seconds: 30));
+  if (res.statusCode != 200) throw ComfyException('Could not load the model list (${res.statusCode})');
+  final body = jsonDecode(utf8.decode(res.bodyBytes));
+  final list = (body is Map ? body['models'] : body) as List? ?? const [];
+  return [for (final m in list.whereType<Map>()) CatalogModel(m.cast<String, dynamic>())];
+}
+
+/// Downloads catalog models onto the ComfyUI server through ComfyUI-Manager's queue.
 class ServerDownloader {
   ServerDownloader(this.client);
   final ComfyClient client;
 
-  static const _typeForFolder = {
-    'diffusion_models': 'diffusion_model',
-    'checkpoints': 'checkpoint',
-    'text_encoders': 'text_encoders',
-    'vae': 'VAE',
-    'loras': 'lora',
-    'upscale_models': 'upscale',
-    'controlnet': 'controlnet',
-  };
+  /// Queues the download exactly as listed in the catalog, starts the queue,
+  /// and returns the ui_id to check with [result].
+  Future<String> download(CatalogModel m) async {
+    final uiId = 'comfygen-${DateTime.now().millisecondsSinceEpoch}';
+    await client.postJson('/v2/manager/queue/install_model', {...m.raw, 'ui_id': uiId, 'client_id': client.clientId});
+    await client.postJson('/v2/manager/queue/start', <String, dynamic>{});
+    return uiId;
+  }
 
-  Future<String?> managerVersion() async {
-    try {
-      final v = await client.getJson('/v2/manager/version');
-      return '$v';
-    } catch (_) {
+  /// null while still running, "success", or an error message.
+  Future<String?> result(String uiId) async {
+    final h = await client.getJson('/v2/manager/queue/history?ui_id=$uiId');
+    Object? find(Object? v) {
+      if (v is Map) {
+        if (v['ui_id'] == uiId || v.containsKey('result')) return v;
+        for (final x in v.values) {
+          final r = find(x);
+          if (r != null) return r;
+        }
+      } else if (v is List) {
+        for (final x in v) {
+          final r = find(x);
+          if (r != null) return r;
+        }
+      }
       return null;
     }
-  }
 
-  /// Queues the download and starts the queue.
-  Future<void> download(RemoteModelFile f, String folder) async {
-    await client.postJson('/v2/manager/queue/install_model', {
-      'name': f.filename,
-      'type': _typeForFolder[folder] ?? folder,
-      'base': 'other',
-      'save_path': folder,
-      'url': f.url.toString(),
-      'filename': f.filename,
-      'description': 'Downloaded with ComfyGen from ${f.repo}',
-      'reference': 'https://huggingface.co/${f.repo}',
-      'ui_id': 'comfygen-${f.filename}',
-    });
-    await client.getJson('/v2/manager/queue/start');
-  }
-
-  /// Raw queue status from ComfyUI-Manager (total/done/in_progress counts).
-  Future<Map<String, dynamic>> status() async {
-    final s = await client.getJson('/v2/manager/queue/status');
-    return s is Map<String, dynamic> ? s : <String, dynamic>{};
+    final entry = find(h);
+    if (entry is! Map) return null;
+    final r = entry['result'];
+    if (r == null) return null;
+    if (r == 'success') return 'success';
+    return '${entry['msg'] ?? entry['message'] ?? r}';
   }
 }

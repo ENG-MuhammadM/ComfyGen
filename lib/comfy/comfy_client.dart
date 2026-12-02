@@ -95,8 +95,14 @@ class ComfyClient {
     );
   }
 
-  Uri _api(String path, [Map<String, String>? query]) =>
-      baseUri.replace(path: '${baseUri.path}$path', queryParameters: query);
+  Uri _api(String path, [Map<String, String>? query]) {
+    final q = path.indexOf('?');
+    if (q >= 0) {
+      query = {...Uri.splitQueryString(path.substring(q + 1)), ...?query};
+      path = path.substring(0, q);
+    }
+    return baseUri.replace(path: '${baseUri.path}$path', queryParameters: query);
+  }
 
   Uri get _wsUri => baseUri.replace(
     scheme: baseUri.scheme == 'https' ? 'wss' : 'ws',

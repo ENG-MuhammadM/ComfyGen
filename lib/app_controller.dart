@@ -64,6 +64,7 @@ class AppController extends ChangeNotifier {
   // Connection
   ComfyClient? _client;
   ComfyClient? get client => _client;
+  Set<String> serverFileNames = {};
   ConnectionStatus status = ConnectionStatus.notConfigured;
   String? connectionError;
   ServerInfo? serverInfo;
@@ -164,6 +165,7 @@ class AppController extends ChangeNotifier {
         clip: results[5],
         lora: results[6],
       );
+      serverFileNames = {for (final l in results.take(7)) ...l.map((f) => f.split(RegExp(r'[\\/]')).last)};
       final ready = recipes.where((r) => r.availableOn(files)).toList();
       final used = ServerFiles.usedBy(ready);
       assets = ServerAssets(vaes: results[4], textEncoders: results[5]);
