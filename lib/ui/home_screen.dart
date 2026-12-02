@@ -19,6 +19,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late final TextEditingController _prompt = TextEditingController(text: widget.controller.lastPrompt);
   late final TextEditingController _negative = TextEditingController(text: widget.controller.negativePrompt);
   bool _showMore = false;
+  int _mpEpoch = 0;
 
   AppController get c => widget.controller;
 
@@ -221,17 +222,34 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
-                child: DropdownButtonFormField<double?>(
-                  isExpanded: true,
-                  key: ValueKey('mp-${c.megapixels}'),
-                  initialValue: c.megapixels,
-                  decoration: const InputDecoration(labelText: 'Megapixels', border: OutlineInputBorder()),
-                  items: [
-                    const DropdownMenuItem(value: null, child: Text('Auto')),
-                    for (final mp in c.videoMode ? const [0.25, 0.4, 0.6, 0.9] : const [0.5, 1.0, 1.5, 2.0, 4.0])
-                      DropdownMenuItem(value: mp, child: Text('$mp MP')),
-                  ],
-                  onChanged: c.setMegapixels,
+                child: TextFormField(
+                  key: ValueKey('mp-${c.videoMode}-$_mpEpoch'),
+                  initialValue: c.megapixels?.toString() ?? '',
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                  decoration: InputDecoration(
+                    labelText: 'Megapixels',
+                    hintText: 'Auto',
+                    helperText: '0.1 – 32',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: PopupMenuButton<double?>(
+                      tooltip: 'Presets',
+                      icon: const Icon(Icons.arrow_drop_down),
+                      onSelected: (v) {
+                        c.setMegapixels(v);
+                        setState(() => _mpEpoch++);
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: null, child: Text('Auto')),
+                        for (final mp in const [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
+                          PopupMenuItem(value: mp, child: Text('$mp MP')),
+                      ],
+                    ),
+                  ),
+                  onChanged: (t) {
+                    final v = double.tryParse(t);
+                    c.setMegapixels(t.trim().isEmpty ? null : (v == null ? c.megapixels : v.clamp(0.1, 32).toDouble()));
+                  },
                 ),
               ),
             ],
