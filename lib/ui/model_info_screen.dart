@@ -32,6 +32,16 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
   String? _error;
   Map<String, Map> _jobs = {}; // file path -> job
   Timer? _poll;
+  bool? _hfToken; // null = helper unknown/not installed
+
+  Future<void> _loadHelperStatus() async {
+    final ctl = widget.controller;
+    if (ctl?.client == null || ctl!.helperKey.isEmpty) return;
+    try {
+      final (code, body) = await ctl.client!.helper('/comfygen/status', ctl.helperKey);
+      if (code == 200 && body is Map && mounted) setState(() => _hfToken = body['hf_token'] == true);
+    } catch (_) {}
+  }
 
   static const folders = [
     'checkpoints',
@@ -94,6 +104,7 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
       final k = await _askKey();
       if (k == null || k.trim().isEmpty) return;
       ctl.setHelperKey(k);
+      _loadHelperStatus();
     }
     if (!mounted) return;
     String? detected;
@@ -225,6 +236,7 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadHelperStatus();
   }
 
   Future<void> _load() async {
@@ -305,6 +317,31 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
                           Chip(label: Text('Updated ${'${i['lastModified']}'.split('T').first}')),
                       ],
                     ),
+                    if (i['gated'] != null && i['gated'] != false)
+                      Card(
+                        color: Colors.orange.withValues(alpha: 0.12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'This model is gated. To download it to the server:\n'
+                            '1. Sign in on huggingface.co and accept this model\'s terms on its page.\n'
+                            '2. Your Hugging Face token must be on the server. '
+                            '${_hfToken == null
+                                ? 'Server token status: unknown (helper not reachable yet).'
+                                : _hfToken!
+                                ? 'Server token: found ✓'
+                                : 'Server token: NOT found. Add your token file to the helper on the server.'}',
+                          ),
+                        ),
+                      ),
+                    if (_hfToken != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          _hfToken! ? 'Hugging Face token on server: yes' : 'Hugging Face token on server: no',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
                     if (tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(
