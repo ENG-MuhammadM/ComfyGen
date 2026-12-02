@@ -411,10 +411,11 @@ class AppController extends ChangeNotifier {
         );
       }
       serverFiles.resolveNames(workflow);
+      String? jobId;
       await for (final event in client.generate(workflow)) {
         switch (event) {
-          case QueuedEvent():
-            break;
+          case QueuedEvent(:final promptId):
+            jobId = promptId;
           case StageEvent(:final label):
             stage = label;
             if (label != 'Generating') progress = null;
@@ -436,6 +437,33 @@ class AppController extends ChangeNotifier {
               results.insert(0, g);
               selected = g;
               browsing = false;
+            }
+            if (jobId != null) {
+              final (w, h) = outputSize;
+              final p = useCustomWorkflow && !videoMode ? null : preset;
+              final info = <String, dynamic>{
+                'v': 1,
+                'app': 'windows',
+                'took_seconds': DateTime.now().difference(started).inMilliseconds / 1000,
+                'prompt': prompt,
+                'negative': negativePrompt,
+                'seed': seed,
+                'start_image': videoMode && startImage != null,
+                'custom_workflow': useCustomWorkflow && !videoMode,
+                if (!(useCustomWorkflow && !videoMode)) ...{
+                  if (checkpoint != null) 'model': modelLabel(checkpoint!),
+                  'aspect': aspect.label,
+                  if (p != null) 'steps': stepsOverride ?? p.steps,
+                  if (p != null) 'cfg': cfgOverride ?? p.cfg,
+                  'megapixels': ?megapixels,
+                  'width': w,
+                  'height': h,
+                  if (videoMode) 'seconds': videoSeconds,
+                },
+              };
+              for (final img in images) {
+                unawaited(client.saveGenerationInfo(img.filename, jobId, info));
+              }
             }
         }
         notifyListeners();

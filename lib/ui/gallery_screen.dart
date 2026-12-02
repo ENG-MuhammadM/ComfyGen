@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
+import '../comfy/gen_info.dart';
 import 'glass.dart';
 import 'save_image.dart';
 import 'video_view.dart';
@@ -90,6 +91,29 @@ class _GalleryScreenState extends State<GalleryScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
   }
+
+  final _info = <String, Future<List<(String, String)>>>{};
+
+  Future<List<(String, String)>> _infoFor(String path) => _info.putIfAbsent(path, () async {
+    final client = widget.controller.client;
+    final id = _ids[path];
+    if (client == null || id == null) {
+      _info.remove(path);
+      throw 'Connect to the server to see details.';
+    }
+    final asset = await client.asset(id);
+    final video = _isVideo(path);
+    Map<String, dynamic>? wf;
+    try {
+      wf = embeddedWorkflow(video ? await client.outputHead(path) : (await _load(widget.controller, path))!);
+      if (wf == null && video) wf = embeddedWorkflow((await _load(widget.controller, path))!);
+    } catch (_) {}
+    final cg = ((asset['user_metadata'] as Map?)?['comfygen'] as Map?) ?? const {};
+    final jobSecs = cg['took_seconds'] == null && asset['job_id'] != null
+        ? await client.jobSeconds('${asset['job_id']}')
+        : null;
+    return describeGeneration(asset: asset, workflow: wf, jobSeconds: jobSecs, isVideo: video);
+  });
 
   Future<void> _change({String? pin, String? unpin, String? delete}) async {
     if (pin != null) await _tag(pin, 'comfygen-pinned');
@@ -239,6 +263,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                           ),
                           if (!widget.pickImage)
                             _HoverActions(
+                              info: () => _infoFor(shown[i]),
                               pinned: _pinned.contains(shown[i]),
                               onPin: () =>
                                   _pinned.contains(shown[i]) ? _change(unpin: shown[i]) : _change(pin: shown[i]),
@@ -407,7 +432,8 @@ class _ViewerState extends State<_Viewer> {
 /// Small glass pin/delete buttons that appear while the mouse is over a tile.
 /// A pinned tile keeps a small pin badge so it stays recognisable.
 class _HoverActions extends StatefulWidget {
-  const _HoverActions({required this.pinned, required this.onPin, required this.onDelete});
+  const _HoverActions({required this.info, required this.pinned, required this.onPin, required this.onDelete});
+  final Future<List<(String, String)>> Function() info;
   final bool pinned;
   final VoidCallback onPin;
   final VoidCallback onDelete;
@@ -437,6 +463,8 @@ class _HoverActionsState extends State<_HoverActions> {
                 ignoring: !_hover,
                 child: Row(
                   children: [
+                    _InfoButton(load: widget.info),
+                    const SizedBox(width: 6),
                     _GlassIconButton(
                       tip: widget.pinned ? 'Unpin' : 'Pin',
                       icon: widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
@@ -485,50 +513,145 @@ class _GlassIconButtonState extends State<_GlassIconButton> {
   @override
   Widget build(BuildContext context) {
     final r = BorderRadius.circular(14);
-    return Tooltip(
-      message: widget.tip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedScale(
-            scale: _hover ? 1.08 : 1,
+    final button = MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hover = true),
+      onExit: (_) => setState(() => _hover = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _hover ? 1.08 : 1,
+          duration: const Duration(milliseconds: 140),
+          child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              decoration: BoxDecoration(
-                borderRadius: r,
-                boxShadow: [
-                  BoxShadow(
-                    color: (_hover ? widget.tint : Colors.black).withValues(alpha: _hover ? 0.35 : 0.12),
-                    blurRadius: _hover ? 16 : 8,
-                    offset: Offset(0, _hover ? 5 : 2),
-                  ),
-                ],
-              ),
-              child: ClipRRect(
-                borderRadius: r,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
-                    padding: const EdgeInsets.all(6),
-                    decoration: BoxDecoration(
-                      borderRadius: r,
-                      color: _hover ? widget.tint : Colors.white.withValues(alpha: isDark(context) ? 0.12 : 0.55),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: isDark(context) ? 0.2 : (_hover ? 0.9 : 0.7)),
-                      ),
+            decoration: BoxDecoration(
+              borderRadius: r,
+              boxShadow: [
+                BoxShadow(
+                  color: (_hover ? widget.tint : Colors.black).withValues(alpha: _hover ? 0.35 : 0.12),
+                  blurRadius: _hover ? 16 : 8,
+                  offset: Offset(0, _hover ? 5 : 2),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: r,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    borderRadius: r,
+                    color: _hover ? widget.tint : Colors.white.withValues(alpha: isDark(context) ? 0.12 : 0.55),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: isDark(context) ? 0.2 : (_hover ? 0.9 : 0.7)),
                     ),
-                    child: Icon(widget.icon, size: 16, color: _hover ? Colors.white : inkOf(context)),
                   ),
+                  child: Icon(widget.icon, size: 16, color: _hover ? Colors.white : inkOf(context)),
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+    return widget.tip.isEmpty ? button : Tooltip(message: widget.tip, child: button);
+  }
+}
+
+/// Glass "i" button: hover shows every generation detail as a tooltip; click opens them in a dialog.
+class _InfoButton extends StatefulWidget {
+  const _InfoButton({required this.load});
+  final Future<List<(String, String)>> Function() load;
+
+  @override
+  State<_InfoButton> createState() => _InfoButtonState();
+}
+
+class _InfoButtonState extends State<_InfoButton> {
+  List<(String, String)>? _lines;
+  String? _error;
+  bool _started = false;
+
+  void _start() {
+    if (_started) return;
+    _started = true;
+    widget.load().then(
+      (l) => mounted ? setState(() => _lines = l) : null,
+      onError: (Object e) => mounted ? setState(() => (_error = '$e', _started = false)) : null,
+    );
+  }
+
+  InlineSpan _span(BuildContext context) {
+    if (_error != null) return TextSpan(text: _error);
+    if (_lines == null) return const TextSpan(text: 'Loading details…');
+    return TextSpan(
+      children: [
+        for (final (k, v) in _lines!) ...[
+          TextSpan(
+            text: '$k: ',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          TextSpan(text: '${v.length > 300 ? '${v.substring(0, 300)}…' : v}\n'),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _dialog() async {
+    _start();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Generation details'),
+        content: SizedBox(
+          width: 520,
+          child: FutureBuilder<List<(String, String)>>(
+            future: widget.load(),
+            builder: (ctx, s) => s.hasError
+                ? Text('${s.error}')
+                : !s.hasData
+                ? const LinearProgressIndicator()
+                : SingleChildScrollView(
+                    child: SelectionArea(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (k, v) in s.data!)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 140,
+                                    child: Text(k, style: const TextStyle(fontWeight: FontWeight.w600)),
+                                  ),
+                                  Expanded(child: Text(v)),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => _start(),
+      child: Tooltip(
+        richMessage: _span(context),
+        constraints: const BoxConstraints(maxWidth: 380),
+        waitDuration: const Duration(milliseconds: 250),
+        child: _GlassIconButton(tip: '', icon: Icons.info_outline, tint: sandInk, onTap: _dialog),
       ),
     );
   }

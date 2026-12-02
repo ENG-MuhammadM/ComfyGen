@@ -383,6 +383,73 @@ class ComfyClient {
     return out;
   }
 
+  /// One asset record (metadata, user_metadata, job_id…).
+  Future<Map<String, dynamic>> asset(String id) async {
+    final j = await _getJson('/api/assets/$id');
+    return j is Map<String, dynamic> ? j : {};
+  }
+
+  /// Saves ComfyGen's generation details on the asset of [filename] made by [promptId].
+  /// Retries for a few seconds because the asset record may appear a little after the job ends.
+  Future<bool> saveGenerationInfo(String filename, String promptId, Map<String, dynamic> info) async {
+    for (var i = 0; i < 8; i++) {
+      try {
+        final j = await _getJson(
+          '/api/assets?${Uri(queryParameters: {'include_tags': 'output', 'name_contains': filename}).query}',
+        );
+        final list = (j is Map ? (j['assets'] ?? j['items'] ?? j['data']) : j) as List? ?? const [];
+        final hit = list.whereType<Map>().where((a) {
+          final name = '${a['loader_path'] ?? a['name'] ?? ''}'.replaceAll('\\', '/').split('/').last;
+          return name == filename && '${a['job_id']}' == promptId;
+        }).firstOrNull;
+        if (hit != null) {
+          final full = await asset('${hit['id']}');
+          final um = Map<String, dynamic>.from((full['user_metadata'] ?? hit['user_metadata'] ?? {}) as Map);
+          um['comfygen'] = info;
+          final res = await _http
+              .put(
+                _api('/api/assets/${hit['id']}'),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({'user_metadata': um}),
+              )
+              .timeout(_timeout);
+          return res.statusCode < 300;
+        }
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    return false;
+  }
+
+  /// Job timing in seconds from /api/jobs, if the server still has it.
+  Future<double?> jobSeconds(String jobId) async {
+    try {
+      final j = await _getJson('/api/jobs/$jobId');
+      final m = j is Map ? (j['job'] ?? j) as Map : const {};
+      final a = m['execution_start_time'] as num?;
+      final b = m['execution_end_time'] as num?;
+      if (a != null && b != null && b > a) return (b - a) / 1000;
+    } catch (_) {}
+    return null;
+  }
+
+  /// First bytes of an output file (for the workflow embedded in videos).
+  Future<Uint8List> outputHead(String path, {int bytes = 256 * 1024}) async {
+    final i = path.lastIndexOf('/');
+    final res = await _http
+        .get(
+          _api('/view', {
+            'filename': path.substring(i + 1),
+            'subfolder': i < 0 ? '' : path.substring(0, i),
+            'type': 'output',
+          }),
+          headers: {'Range': 'bytes=0-${bytes - 1}'},
+        )
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200 && res.statusCode != 206) throw ComfyException('Server returned ${res.statusCode}');
+    return res.bodyBytes;
+  }
+
   /// Adds (or with [remove], removes) a tag on an asset: comfygen-pinned / comfygen-deleted.
   Future<void> tagAsset(String id, String tag, {bool remove = false}) async {
     final req = http.Request(remove ? 'DELETE' : 'POST', _api('/api/assets/$id/tags'))
