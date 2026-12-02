@@ -316,6 +316,7 @@ class AppController extends ChangeNotifier {
     _prefs.setString('lastPrompt', prompt);
 
     generating = true;
+    browsing = false;
     generationError = null;
     preview = null;
     progress = null;
@@ -386,6 +387,7 @@ class AppController extends ChangeNotifier {
               );
               results.insert(0, g);
               selected = g;
+              browsing = false;
             }
         }
         notifyListeners();
@@ -405,8 +407,17 @@ class AppController extends ChangeNotifier {
 
   Future<void> cancel() async => _client?.cancel();
 
+  /// True while the user looks at an older result during a generation.
+  bool browsing = false;
+
   void select(GeneratedImage img) {
     selected = img;
+    browsing = generating;
+    notifyListeners();
+  }
+
+  void showProgress() {
+    browsing = false;
     notifyListeners();
   }
 }

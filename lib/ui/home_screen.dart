@@ -446,7 +446,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _viewer(BuildContext context) {
     final theme = Theme.of(context);
     Widget content;
-    if (c.generating) {
+    if (c.generating && !(c.browsing && c.selected != null)) {
       content = Stack(
         alignment: Alignment.center,
         children: [
@@ -566,11 +566,38 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
+    if (c.generating && c.browsing) {
+      content = Column(
+        children: [
+          Material(
+            color: theme.colorScheme.secondaryContainer,
+            child: InkWell(
+              onTap: c.showProgress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(value: c.progress, borderRadius: BorderRadius.circular(3)),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(c.progress == null ? c.stage : '${c.stage} ${(c.progress! * 100).round()}%'),
+                    const SizedBox(width: 8),
+                    const Text('· Show', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(child: content),
+        ],
+      );
+    }
     return Container(color: theme.colorScheme.surfaceContainerLowest, child: content);
   }
 
   Widget _historyStrip() {
-    if (c.results.length < 2) return const SizedBox.shrink();
+    if (c.results.isEmpty || (c.results.length < 2 && !c.generating)) return const SizedBox.shrink();
     return SizedBox(
       height: 84,
       child: ListView.separated(
