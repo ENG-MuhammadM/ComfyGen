@@ -1,0 +1,242 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'comfy/comfy_client.dart';
+import 'comfy/workflow.dart';
+
+enum ConnectionStatus { notConfigured, connecting, connected, failed }
+
+class GeneratedImage {
+  GeneratedImage({required this.bytes, required this.prompt, required this.filename, required this.createdAt});
+  final Uint8List bytes;
+  final String prompt;
+  final String filename;
+  final DateTime createdAt;
+}
+
+/// Holds settings, the server connection and generation state.
+class AppController extends ChangeNotifier {
+  late SharedPreferences _prefs;
+
+  // Settings (persisted)
+  String serverAddress = '';
+  String? checkpoint;
+  AspectChoice aspect = AspectChoice.square;
+  String negativePrompt = '';
+  int? stepsOverride;
+  double? cfgOverride;
+  bool useCustomWorkflow = false;
+  String customWorkflowJson = '';
+  String lastPrompt = '';
+
+  // Connection
+  ComfyClient? _client;
+  ConnectionStatus status = ConnectionStatus.notConfigured;
+  String? connectionError;
+  ServerInfo? serverInfo;
+  List<String> checkpoints = const [];
+  List<String> samplers = const [];
+  List<String> schedulers = const [];
+
+  // Generation
+  bool generating = false;
+  String stage = '';
+  double? progress; // null = indeterminate
+  Uint8List? preview;
+  String? generationError;
+  final List<GeneratedImage> results = [];
+  GeneratedImage? selected;
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+    serverAddress = _prefs.getString('server') ?? '';
+    checkpoint = _prefs.getString('checkpoint');
+    aspect = AspectChoice.values[(_prefs.getInt('aspect') ?? 0).clamp(0, AspectChoice.values.length - 1)];
+    negativePrompt = _prefs.getString('negative') ?? '';
+    stepsOverride = _prefs.getInt('steps');
+    cfgOverride = _prefs.getDouble('cfg');
+    useCustomWorkflow = _prefs.getBool('useCustom') ?? false;
+    customWorkflowJson = _prefs.getString('customJson') ?? '';
+    lastPrompt = _prefs.getString('lastPrompt') ?? '';
+    if (serverAddress.isNotEmpty) unawaited(connect());
+  }
+
+  ModelPreset? get preset => checkpoint == null ? null : ModelPreset.forCheckpoint(checkpoint!);
+
+  /// Connects to the server and discovers models / samplers.
+  Future<bool> connect([String? address]) async {
+    if (address != null) {
+      serverAddress = address.trim();
+      await _prefs.setString('server', serverAddress);
+    }
+    _client?.close();
+    _client = null;
+    connectionError = null;
+    serverInfo = null;
+    if (serverAddress.isEmpty) {
+      status = ConnectionStatus.notConfigured;
+      notifyListeners();
+      return false;
+    }
+    status = ConnectionStatus.connecting;
+    notifyListeners();
+    try {
+      final client = ComfyClient(ComfyClient.parseAddress(serverAddress));
+      serverInfo = await client.ping();
+      final results = await Future.wait([
+        client.checkpoints(),
+        client.comboOptions('KSampler', 'sampler_name'),
+        client.comboOptions('KSampler', 'scheduler'),
+      ]);
+      checkpoints = results[0];
+      samplers = results[1];
+      schedulers = results[2];
+      if (checkpoint == null || !checkpoints.contains(checkpoint)) {
+        checkpoint = checkpoints.isEmpty ? null : checkpoints.first;
+      }
+      _client = client;
+      status = ConnectionStatus.connected;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      status = ConnectionStatus.failed;
+      connectionError = '$e';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void setCheckpoint(String? value) {
+    checkpoint = value;
+    if (value != null) _prefs.setString('checkpoint', value);
+    notifyListeners();
+  }
+
+  void setAspect(AspectChoice value) {
+    aspect = value;
+    _prefs.setInt('aspect', value.index);
+    notifyListeners();
+  }
+
+  void setNegative(String value) {
+    negativePrompt = value;
+    _prefs.setString('negative', value);
+  }
+
+  void setSteps(int? value) {
+    stepsOverride = value;
+    value == null ? _prefs.remove('steps') : _prefs.setInt('steps', value);
+    notifyListeners();
+  }
+
+  void setCfg(double? value) {
+    cfgOverride = value;
+    value == null ? _prefs.remove('cfg') : _prefs.setDouble('cfg', value);
+    notifyListeners();
+  }
+
+  /// Saves a custom API workflow. Returns an error message or null.
+  String? setCustomWorkflow({required bool enabled, required String json}) {
+    if (enabled) {
+      try {
+        validateApiWorkflow(jsonDecode(json));
+      } on FormatException {
+        return 'That is not valid JSON.';
+      } on WorkflowFormatException catch (e) {
+        return e.message;
+      }
+    }
+    useCustomWorkflow = enabled;
+    customWorkflowJson = json;
+    _prefs.setBool('useCustom', enabled);
+    _prefs.setString('customJson', json);
+    notifyListeners();
+    return null;
+  }
+
+  bool get canGenerate =>
+      status == ConnectionStatus.connected && !generating && (useCustomWorkflow || checkpoint != null);
+
+  Future<void> generate(String prompt) async {
+    final client = _client;
+    if (client == null || generating) return;
+    prompt = prompt.trim();
+    if (prompt.isEmpty) {
+      generationError = 'Type a prompt first.';
+      notifyListeners();
+      return;
+    }
+    lastPrompt = prompt;
+    _prefs.setString('lastPrompt', prompt);
+
+    generating = true;
+    generationError = null;
+    preview = null;
+    progress = null;
+    stage = 'Preparing';
+    notifyListeners();
+
+    try {
+      final Map<String, dynamic> workflow;
+      if (useCustomWorkflow) {
+        workflow = patchCustomWorkflow(jsonDecode(customWorkflowJson) as Map<String, dynamic>, prompt: prompt);
+      } else {
+        workflow = buildTxt2ImgWorkflow(
+          GenerationRequest(
+            checkpoint: checkpoint!,
+            prompt: prompt,
+            negative: negativePrompt,
+            aspect: aspect,
+            steps: stepsOverride,
+            cfg: cfgOverride,
+          ),
+          samplers: samplers,
+          schedulers: schedulers,
+        );
+      }
+      await for (final event in client.generate(workflow)) {
+        switch (event) {
+          case QueuedEvent():
+            break;
+          case StageEvent(:final label):
+            stage = label;
+            if (label != 'Generating') progress = null;
+          case ProgressEvent():
+            stage = 'Generating';
+            progress = event.fraction;
+          case PreviewEvent(:final bytes):
+            preview = bytes;
+          case DoneEvent(:final images):
+            for (final img in images) {
+              final g = GeneratedImage(
+                  bytes: img.bytes, prompt: prompt, filename: img.filename, createdAt: DateTime.now());
+              results.insert(0, g);
+              selected = g;
+            }
+        }
+        notifyListeners();
+      }
+    } catch (e) {
+      generationError = '$e';
+      // The connection may have dropped; re-check quietly.
+      if (e is ComfyException && e.message.contains('reach')) unawaited(connect());
+    } finally {
+      generating = false;
+      preview = null;
+      progress = null;
+      stage = '';
+      notifyListeners();
+    }
+  }
+
+  Future<void> cancel() async => _client?.cancel();
+
+  void select(GeneratedImage img) {
+    selected = img;
+    notifyListeners();
+  }
+}

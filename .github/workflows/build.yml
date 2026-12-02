@@ -1,0 +1,56 @@
+name: Build apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: pip install aiohttp pillow
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath ComfyGen-windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: ComfyGen-windows, path: ComfyGen-windows.zip }
+
+  macos:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build macos --release
+      - run: cd build/macos/Build/Products/Release && ditto -c -k --keepParent ComfyGen.app ../../../../../ComfyGen-macos.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: ComfyGen-macos, path: ComfyGen-macos.zip }
+
+  ios-unsigned:
+    needs: test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter build ios --release --no-codesign
+      - run: |
+          mkdir -p Payload && cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -qr ComfyGen-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ComfyGen-ios-unsigned, path: ComfyGen-unsigned.ipa }

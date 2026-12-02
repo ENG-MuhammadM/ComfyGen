@@ -1,0 +1,86 @@
+import 'package:comfygen/comfy/comfy_client.dart';
+import 'package:comfygen/comfy/workflow.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('parseAddress', () {
+    test('adds http and port 8188', () {
+      expect(ComfyClient.parseAddress('100.64.1.2').toString(), 'http://100.64.1.2:8188');
+      expect(ComfyClient.parseAddress(' my-pc.tail12.ts.net ').toString(), 'http://my-pc.tail12.ts.net:8188');
+    });
+    test('keeps an explicit port, scheme and path', () {
+      expect(ComfyClient.parseAddress('100.64.1.2:9000').toString(), 'http://100.64.1.2:9000');
+      expect(ComfyClient.parseAddress('http://pc:80/').port, 80);
+      expect(ComfyClient.parseAddress('https://pc.ts.net/comfy/').toString(), 'https://pc.ts.net/comfy');
+    });
+    test('rejects empty', () {
+      expect(() => ComfyClient.parseAddress('  '), throwsA(isA<ComfyException>()));
+    });
+  });
+
+  test('combo spec parsing handles both formats', () {
+    expect(ComfyClient.parseComboSpec([['a', 'b'], {'tooltip': 'x'}]), ['a', 'b']);
+    expect(ComfyClient.parseComboSpec(['COMBO', {'options': ['x', 'y']}]), ['x', 'y']);
+    expect(ComfyClient.parseComboSpec(null), isEmpty);
+  });
+
+  test('presets by model name', () {
+    expect(ModelPreset.forCheckpoint('v1-5-pruned.safetensors').baseSize, 512);
+    expect(ModelPreset.forCheckpoint('sd_xl_base_1.0.safetensors').family, 'SDXL');
+    expect(ModelPreset.forCheckpoint('flux1-dev-fp8.safetensors').cfg, 1.0);
+    expect(ModelPreset.forCheckpoint('dreamshaperXL_lightning.safetensors').steps, 6);
+  });
+
+  test('txt2img workflow uses preset and falls back to available sampler', () {
+    final wf = buildTxt2ImgWorkflow(
+      GenerationRequest(checkpoint: 'sd_xl_base_1.0.safetensors', prompt: 'a cat', aspect: AspectChoice.portrait, seed: 42),
+      samplers: ['euler'],
+      schedulers: ['normal', 'karras'],
+    );
+    expect(wf['6']['inputs']['text'], 'a cat');
+    expect(wf['5']['inputs']['width'], 832);
+    expect(wf['5']['inputs']['height'], 1216);
+    expect(wf['3']['inputs']['sampler_name'], 'euler');
+    expect(wf['3']['inputs']['scheduler'], 'karras');
+    expect(wf['3']['inputs']['seed'], 42);
+  });
+
+  group('custom workflow', () {
+    // Flux-style graph: SamplerCustomAdvanced -> BasicGuider -> FluxGuidance -> CLIPTextEncode
+    final flux = <String, dynamic>{
+      '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'old', 'clip': ['11', 0]}},
+      '26': {'class_type': 'FluxGuidance', 'inputs': {'guidance': 3.5, 'conditioning': ['6', 0]}},
+      '22': {'class_type': 'BasicGuider', 'inputs': {'model': ['12', 0], 'conditioning': ['26', 0]}},
+      '25': {'class_type': 'RandomNoise', 'inputs': {'noise_seed': 1}},
+      '13': {'class_type': 'SamplerCustomAdvanced', 'inputs': {'noise': ['25', 0], 'guider': ['22', 0]}},
+      '9': {'class_type': 'SaveImage', 'inputs': {'images': ['8', 0]}},
+    };
+    // SD graph where the negative node comes first in the file.
+    final sd = <String, dynamic>{
+      '7': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'bad'}},
+      '6': {'class_type': 'CLIPTextEncode', 'inputs': {'text': 'good'}},
+      '3': {'class_type': 'KSampler', 'inputs': {'seed': 5, 'positive': ['6', 0], 'negative': ['7', 0]}},
+    };
+
+    test('finds the positive prompt through guiders', () {
+      expect(findPositiveTextNode(flux), '6');
+      expect(findPositiveTextNode(sd), '6');
+    });
+
+    test('patch sets prompt and seed without touching the original', () {
+      final out = patchCustomWorkflow(sd, prompt: 'new', seed: 99);
+      expect(out['6']['inputs']['text'], 'new');
+      expect(out['7']['inputs']['text'], 'bad');
+      expect(out['3']['inputs']['seed'], 99);
+      expect(sd['6']['inputs']['text'], 'good');
+      final f = patchCustomWorkflow(flux, prompt: 'x', seed: 7);
+      expect(f['25']['inputs']['noise_seed'], 7);
+    });
+
+    test('UI-format workflow is rejected with a hint', () {
+      expect(() => validateApiWorkflow({'nodes': [], 'links': []}),
+          throwsA(isA<WorkflowFormatException>().having((e) => e.message, 'msg', contains('Export (API)'))));
+      validateApiWorkflow(flux);
+    });
+  });
+}

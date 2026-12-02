@@ -1,0 +1,392 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app_controller.dart';
+import '../comfy/workflow.dart';
+import 'save_image.dart';
+import 'settings_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.controller});
+  final AppController controller;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final TextEditingController _prompt = TextEditingController(text: widget.controller.lastPrompt);
+  late final TextEditingController _negative = TextEditingController(text: widget.controller.negativePrompt);
+  bool _showMore = false;
+
+  AppController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    if (c.serverAddress.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _openSettings(firstRun: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _prompt.dispose();
+    _negative.dispose();
+    super.dispose();
+  }
+
+  void _openSettings({bool firstRun = false}) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => SettingsScreen(controller: c, firstRun: firstRun),
+      fullscreenDialog: firstRun,
+    ));
+  }
+
+  void _generate() {
+    FocusScope.of(context).unfocus();
+    c.generate(_prompt.text);
+  }
+
+  void _toast(String msg) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () => c.canGenerate ? _generate() : null,
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () => c.canGenerate ? _generate() : null,
+      },
+      child: ListenableBuilder(
+        listenable: c,
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(
+            title: const Text('ComfyGen'),
+            actions: [
+              _connectionChip(context),
+              IconButton(
+                tooltip: 'Settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: _openSettings,
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          body: SafeArea(
+            child: LayoutBuilder(builder: (context, box) {
+              final wide = box.maxWidth >= 860;
+              if (wide) {
+                return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(
+                    width: 400,
+                    child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: Column(children: [Expanded(child: _viewer(context)), _historyStrip()])),
+                ]);
+              }
+              return Column(children: [
+                Expanded(child: _viewer(context)),
+                _historyStrip(),
+                Material(
+                  elevation: 3,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: box.maxHeight * 0.6),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      child: _composer(context),
+                    ),
+                  ),
+                ),
+              ]);
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _connectionChip(BuildContext context) {
+    final (color, label) = switch (c.status) {
+      ConnectionStatus.connected => (Colors.green, 'Connected'),
+      ConnectionStatus.connecting => (Colors.orange, 'Connecting'),
+      ConnectionStatus.failed => (Colors.red, 'Offline'),
+      ConnectionStatus.notConfigured => (Colors.grey, 'Not set up'),
+    };
+    return TextButton.icon(
+      onPressed: c.status == ConnectionStatus.connected ? null : () => c.connect(),
+      icon: Icon(Icons.circle, size: 10, color: color),
+      label: Text(c.status == ConnectionStatus.failed ? 'Offline · retry' : label),
+    );
+  }
+
+  Widget _composer(BuildContext context) {
+    final theme = Theme.of(context);
+    final preset = c.preset;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      TextField(
+        controller: _prompt,
+        minLines: 2,
+        maxLines: 5,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          border: const OutlineInputBorder(),
+          hintText: 'Describe the image… e.g. a cozy cabin in snowy mountains at sunset',
+          suffixIcon: _prompt.text.isEmpty
+              ? null
+              : IconButton(icon: const Icon(Icons.clear), onPressed: () => setState(_prompt.clear)),
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 12),
+      if (!c.useCustomWorkflow) ...[
+        SegmentedButton<AspectChoice>(
+          showSelectedIcon: false,
+          segments: [
+            for (final a in AspectChoice.values)
+              ButtonSegment(value: a, label: Text(a.label), icon: Icon(_aspectIcon(a))),
+          ],
+          selected: {c.aspect},
+          onSelectionChanged: (s) => c.setAspect(s.first),
+        ),
+        const SizedBox(height: 4),
+      ],
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _showMore = !_showMore),
+          icon: Icon(_showMore ? Icons.expand_less : Icons.tune),
+          label: Text(_showMore ? 'Fewer options' : 'More options'),
+        ),
+      ),
+      if (_showMore) ...[
+        if (c.useCustomWorkflow)
+          const Text('Using your custom workflow. Change it in Settings.')
+        else ...[
+          if (c.checkpoints.isNotEmpty)
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: c.checkpoint,
+              decoration: const InputDecoration(labelText: 'Model', border: OutlineInputBorder()),
+              items: [
+                for (final ck in c.checkpoints)
+                  DropdownMenuItem(value: ck, child: Text(ck, overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: c.generating ? null : c.setCheckpoint,
+            ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _negative,
+            minLines: 1,
+            maxLines: 3,
+            onChanged: c.setNegative,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: 'Avoid (negative prompt)',
+              hintText: 'blurry, low quality, text, watermark',
+            ),
+          ),
+          if (preset != null) ...[
+            _sliderRow(
+              label: 'Steps',
+              value: (c.stepsOverride ?? preset.steps).toDouble(),
+              min: 1,
+              max: 60,
+              divisions: 59,
+              display: '${c.stepsOverride ?? preset.steps}',
+              isAuto: c.stepsOverride == null,
+              onChanged: (v) => c.setSteps(v.round()),
+              onReset: () => c.setSteps(null),
+            ),
+            _sliderRow(
+              label: 'Guidance',
+              value: c.cfgOverride ?? preset.cfg,
+              min: 1,
+              max: 15,
+              divisions: 28,
+              display: (c.cfgOverride ?? preset.cfg).toStringAsFixed(1),
+              isAuto: c.cfgOverride == null,
+              onChanged: (v) => c.setCfg(double.parse(v.toStringAsFixed(1))),
+              onReset: () => c.setCfg(null),
+            ),
+          ],
+        ],
+        const SizedBox(height: 8),
+      ],
+      SizedBox(
+        height: 52,
+        child: c.generating
+            ? OutlinedButton.icon(onPressed: c.cancel, icon: const Icon(Icons.stop), label: const Text('Cancel'))
+            : FilledButton.icon(
+                onPressed: c.canGenerate && _prompt.text.trim().isNotEmpty ? _generate : null,
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('Generate', style: TextStyle(fontSize: 17)),
+              ),
+      ),
+      if (c.status == ConnectionStatus.connected) ...[
+        const SizedBox(height: 8),
+        Text(
+          c.useCustomWorkflow
+              ? 'Using your custom workflow'
+              : c.checkpoint == null
+                  ? 'No models found on the server'
+                  : 'Model: ${c.checkpoint!.replaceAll(RegExp(r'\.(safetensors|ckpt)$'), '')} · ${preset?.family ?? ''}',
+          style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline),
+          overflow: TextOverflow.ellipsis,
+        ),
+      ],
+      if (c.status == ConnectionStatus.failed && !c.generating) ...[
+        const SizedBox(height: 8),
+        Text('Can\'t reach the server: ${c.connectionError}', style: TextStyle(color: theme.colorScheme.error)),
+      ],
+      if (c.generationError != null) ...[
+        const SizedBox(height: 8),
+        SelectableText(c.generationError!, style: TextStyle(color: theme.colorScheme.error)),
+      ],
+    ]);
+  }
+
+  Widget _sliderRow({
+    required String label,
+    required double value,
+    required double min,
+    required double max,
+    required int divisions,
+    required String display,
+    required bool isAuto,
+    required ValueChanged<double> onChanged,
+    required VoidCallback onReset,
+  }) {
+    return Row(children: [
+      SizedBox(width: 72, child: Text(label)),
+      Expanded(
+        child: Slider(
+            value: value.clamp(min, max), min: min, max: max, divisions: divisions, onChanged: onChanged),
+      ),
+      SizedBox(width: 36, child: Text(display, textAlign: TextAlign.end)),
+      TextButton(onPressed: isAuto ? null : onReset, child: Text(isAuto ? 'Auto' : 'Reset')),
+    ]);
+  }
+
+  IconData _aspectIcon(AspectChoice a) => switch (a) {
+        AspectChoice.square => Icons.crop_square,
+        AspectChoice.portrait => Icons.crop_portrait,
+        AspectChoice.landscape => Icons.crop_landscape,
+      };
+
+  Widget _viewer(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget content;
+    if (c.generating) {
+      content = Stack(alignment: Alignment.center, children: [
+        if (c.preview != null)
+          Positioned.fill(child: Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true))
+        else if (c.selected != null)
+          Positioned.fill(
+            child: Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
+          ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                width: 220,
+                child: LinearProgressIndicator(value: c.progress, minHeight: 6, borderRadius: BorderRadius.circular(3)),
+              ),
+              const SizedBox(height: 10),
+              Text(c.progress == null ? '${c.stage}…' : '${c.stage} ${(c.progress! * 100).round()}%'),
+            ]),
+          ),
+        ),
+      ]);
+    } else if (c.selected != null) {
+      final img = c.selected!;
+      content = Column(children: [
+        Expanded(
+          child: InteractiveViewer(
+            maxScale: 6,
+            child: Center(child: Image.memory(img.bytes, fit: BoxFit.contain)),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Wrap(spacing: 8, alignment: WrapAlignment.center, children: [
+            FilledButton.tonalIcon(
+              onPressed: () async {
+                try {
+                  final msg = await saveImage(img.bytes, img.filename);
+                  if (msg != null) _toast(msg);
+                } catch (e) {
+                  _toast('Could not save: $e');
+                }
+              },
+              icon: const Icon(Icons.download),
+              label: const Text('Save'),
+            ),
+            Builder(
+              builder: (btnContext) => OutlinedButton.icon(
+                onPressed: () => shareImage(btnContext, img.bytes, img.filename),
+                icon: const Icon(Icons.ios_share),
+                label: const Text('Share'),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () {
+                setState(() => _prompt.text = img.prompt);
+                _toast('Prompt restored');
+              },
+              icon: const Icon(Icons.replay),
+              label: const Text('Reuse prompt'),
+            ),
+          ]),
+        ),
+      ]);
+    } else {
+      content = Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.image_outlined, size: 72, color: theme.colorScheme.outline),
+          const SizedBox(height: 12),
+          Text(
+            c.status == ConnectionStatus.connected
+                ? 'Type a prompt and tap Generate'
+                : 'Connect to your ComfyUI server in Settings',
+            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.outline),
+          ),
+        ]),
+      );
+    }
+    return Container(color: theme.colorScheme.surfaceContainerLowest, child: content);
+  }
+
+  Widget _historyStrip() {
+    if (c.results.length < 2) return const SizedBox.shrink();
+    return SizedBox(
+      height: 84,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        itemCount: c.results.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final img = c.results[i];
+          final isSel = identical(img, c.selected);
+          return GestureDetector(
+            onTap: () => c.select(img),
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border.all(
+                    color: isSel ? Theme.of(context).colorScheme.primary : Colors.transparent, width: 2),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.memory(img.bytes, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
