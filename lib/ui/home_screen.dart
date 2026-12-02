@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../comfy/workflow.dart';
+import 'gallery_screen.dart';
 import 'models_screen.dart';
 import 'save_image.dart';
 import 'video_view.dart';
@@ -146,6 +147,12 @@ class _HomeScreenState extends State<HomeScreen> {
             title: const Text('ComfyGen'),
             actions: [
               _connectionChip(context),
+              IconButton(
+                tooltip: 'Gallery',
+                icon: const Icon(Icons.photo_library_outlined),
+                onPressed: () =>
+                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => GalleryScreen(controller: c))),
+              ),
               IconButton(
                 tooltip: 'Get new models',
                 icon: const Icon(Icons.cloud_download_outlined),

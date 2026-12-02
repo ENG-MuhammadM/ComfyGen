@@ -333,6 +333,51 @@ class ComfyClient {
     return result;
   }
 
+  /// Paths (relative to the output folder) of every ComfyGen image and video, newest first.
+  Future<List<String>> listGenerated() async {
+    bool mine(String p) =>
+        p.split('/').last.startsWith('ComfyGen') &&
+        RegExp(r'\.(png|jpe?g|webp|mp4|webm)$', caseSensitive: false).hasMatch(p);
+    try {
+      final list = await _getJson('/internal/files/output');
+      if (list is List) return [for (final p in list) '$p'.replaceAll('\\', '/')].where(mine).toList();
+    } catch (_) {}
+    // Older servers: fall back to the job history.
+    final h = await _getJson('/history?max_items=500');
+    final out = <String>[];
+    if (h is Map) {
+      for (final job in h.values.toList().reversed) {
+        final outputs = (job as Map?)?['outputs'] as Map? ?? const {};
+        for (final o in outputs.values.whereType<Map>()) {
+          for (final key in ['images', 'gifs', 'videos']) {
+            for (final r in (o[key] as List? ?? const []).whereType<Map>()) {
+              if (r['type'] != 'output') continue;
+              final sub = '${r['subfolder'] ?? ''}';
+              out.add(sub.isEmpty ? '${r['filename']}' : '$sub/${r['filename']}');
+            }
+          }
+        }
+      }
+    }
+    return out.where(mine).toList();
+  }
+
+  /// Downloads one file from the output folder.
+  Future<Uint8List> outputFile(String path) async {
+    final i = path.lastIndexOf('/');
+    final res = await _http
+        .get(
+          _api('/view', {
+            'filename': path.substring(i + 1),
+            'subfolder': i < 0 ? '' : path.substring(0, i),
+            'type': 'output',
+          }),
+        )
+        .timeout(const Duration(seconds: 120));
+    if (res.statusCode != 200) throw ComfyException('Server returned ${res.statusCode} for $path');
+    return res.bodyBytes;
+  }
+
   /// Uploads an input image (for image-to-video). Returns the name to use in LoadImage.
   Future<String> uploadImage(Uint8List bytes, String filename) async {
     final req = http.MultipartRequest('POST', _api('/upload/image'))
