@@ -300,6 +300,26 @@ const recipes = <Recipe>[
     lengthFor: ltxvFrames,
     json: '{"20":{"class_type":"LoadImage","inputs":{"image":"input.png"}},"1":{"class_type":"UNETLoader","inputs":{"unet_name":"ltxv-2b-0.9.8-distilled-fp8.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"t5xxl_fp8_e4m3fn_scaled.safetensors","type":"ltxv","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"LTXV-13B-0.9.8-distilled-VAE.safetensors"}},"4":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"5":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":"low quality, worst quality, deformed, distorted, disfigured, motion smear, motion artifacts, fused fingers, bad anatomy, weird hand, ugly"}},"21":{"class_type":"LTXVImgToVideo","inputs":{"positive":["4",0],"negative":["5",0],"vae":["3",0],"image":["20",0],"width":768,"height":512,"length":65,"batch_size":1,"strength":1.0}},"6":{"class_type":"LTXVConditioning","inputs":{"positive":["21",0],"negative":["21",1],"frame_rate":24.0}},"8":{"class_type":"KSamplerSelect","inputs":{"sampler_name":"euler"}},"9":{"class_type":"ManualSigmas","inputs":{"sigmas":"1.0, 0.9937, 0.9875, 0.9812, 0.975, 0.9094, 0.725, 0.4219, 0.0"}},"10":{"class_type":"SamplerCustom","inputs":{"model":["1",0],"add_noise":true,"noise_seed":42,"cfg":1.0,"positive":["6",0],"negative":["6",1],"sampler":["8",0],"sigmas":["9",0],"latent_image":["21",2]}},"11":{"class_type":"VAEDecode","inputs":{"samples":["10",0],"vae":["3",0]}},"90":{"class_type":"CreateVideo","inputs":{"images":["11",0],"fps":24.0,"bit_depth":"auto","color_space":"sRGB","chroma_subsampling":"auto","codec":"auto"}},"91":{"class_type":"SaveVideo","inputs":{"video":["90",0],"filename_prefix":"video/ComfyGen","format":"auto","format.codec":"auto","codec":"auto"}}}',
   ),
+  Recipe(
+    id: 'wan22_i2v',
+    label: 'Wan 2.2 14B Image→Video  ·  high quality, no sound',
+    video: true,
+    imageAt: '200.image',
+    requires: [
+      'unet:wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors',
+      'unet:wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors',
+      'lora:wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors',
+      'lora:wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors',
+      'clip:umt5_xxl_fp8_e4m3fn_scaled.safetensors',
+      'vae:wan_2.1_vae.safetensors',
+    ],
+    steps: 4,
+    cfg: 1.0,
+    megapixels: 0.4,
+    lengthAt: '11.length',
+    lengthFor: wanFrames,
+    json: '{"200":{"class_type":"LoadImage","inputs":{"image":"input.png"}},"1":{"class_type":"UNETLoader","inputs":{"unet_name":"wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors","weight_dtype":"default"}},"2":{"class_type":"UNETLoader","inputs":{"unet_name":"wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors","weight_dtype":"default"}},"3":{"class_type":"LoraLoaderModelOnly","inputs":{"model":["1",0],"lora_name":"wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors","strength_model":1.0}},"4":{"class_type":"LoraLoaderModelOnly","inputs":{"model":["2",0],"lora_name":"wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors","strength_model":1.0}},"5":{"class_type":"ModelSamplingSD3","inputs":{"model":["3",0],"shift":5.0}},"6":{"class_type":"ModelSamplingSD3","inputs":{"model":["4",0],"shift":5.0}},"7":{"class_type":"CLIPLoader","inputs":{"clip_name":"umt5_xxl_fp8_e4m3fn_scaled.safetensors","type":"wan","device":"default"}},"8":{"class_type":"VAELoader","inputs":{"vae_name":"wan_2.1_vae.safetensors"}},"9":{"class_type":"CLIPTextEncode","inputs":{"clip":["7",0],"text":""}},"10":{"class_type":"CLIPTextEncode","inputs":{"clip":["7",0],"text":""}},"11":{"class_type":"WanImageToVideo","inputs":{"positive":["9",0],"negative":["10",0],"vae":["8",0],"width":832,"height":480,"length":49,"batch_size":1,"start_image":["200",0]}},"12":{"class_type":"KSamplerAdvanced","inputs":{"model":["5",0],"add_noise":"enable","noise_seed":42,"steps":4,"cfg":1.0,"sampler_name":"euler","scheduler":"simple","positive":["11",0],"negative":["11",1],"latent_image":["11",2],"start_at_step":0,"end_at_step":2,"return_with_leftover_noise":"enable"}},"13":{"class_type":"KSamplerAdvanced","inputs":{"model":["6",0],"add_noise":"disable","noise_seed":42,"steps":4,"cfg":1.0,"sampler_name":"euler","scheduler":"simple","positive":["11",0],"negative":["11",1],"latent_image":["12",0],"start_at_step":2,"end_at_step":10000,"return_with_leftover_noise":"disable"}},"14":{"class_type":"VAEDecode","inputs":{"samples":["13",0],"vae":["8",0]}},"90":{"class_type":"CreateVideo","inputs":{"images":["14",0],"fps":16.0,"bit_depth":"auto","color_space":"sRGB","chroma_subsampling":"auto","codec":"auto"}},"91":{"class_type":"SaveVideo","inputs":{"video":["90",0],"filename_prefix":"video/ComfyGen","format":"auto","format.codec":"auto","codec":"auto"}}}',
+  ),
 ];
 
 Recipe? recipeFor(String modelId) {
@@ -317,3 +337,6 @@ int minimaxFrames(double seconds) {
 
 /// LTX Video wants 8n+1 frames, 24 fps.
 int ltxvFrames(double seconds) => (seconds * 24 / 8).round() * 8 + 1;
+
+/// Wan wants 4n+1 frames at 16 fps.
+int wanFrames(double seconds) => (seconds * 16 / 4).round() * 4 + 1;
