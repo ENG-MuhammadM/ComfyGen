@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -418,19 +419,6 @@ class _HoverActions extends StatefulWidget {
 class _HoverActionsState extends State<_HoverActions> {
   bool _hover = false;
 
-  Widget _btn(String tip, IconData icon, VoidCallback onTap) => Tooltip(
-    message: tip,
-    child: GestureDetector(
-      onTap: onTap,
-      child: Glass(
-        radius: 14,
-        blur: 12,
-        padding: const EdgeInsets.all(6),
-        child: Icon(icon, size: 16, color: sandInk),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
@@ -449,13 +437,19 @@ class _HoverActionsState extends State<_HoverActions> {
                 ignoring: !_hover,
                 child: Row(
                   children: [
-                    _btn(
-                      widget.pinned ? 'Unpin' : 'Pin',
-                      widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      widget.onPin,
+                    _GlassIconButton(
+                      tip: widget.pinned ? 'Unpin' : 'Pin',
+                      icon: widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                      tint: sandAccent,
+                      onTap: widget.onPin,
                     ),
                     const SizedBox(width: 6),
-                    _btn('Delete', Icons.delete_outline, widget.onDelete),
+                    _GlassIconButton(
+                      tip: 'Delete',
+                      icon: Icons.delete_outline,
+                      tint: const Color(0xFFD64545),
+                      onTap: widget.onDelete,
+                    ),
                   ],
                 ),
               ),
@@ -468,6 +462,71 @@ class _HoverActionsState extends State<_HoverActions> {
               child: Glass(radius: 12, blur: 12, padding: EdgeInsets.all(4), child: Icon(Icons.push_pin, size: 12)),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Glass icon button that tints and lifts while hovered.
+class _GlassIconButton extends StatefulWidget {
+  const _GlassIconButton({required this.tip, required this.icon, required this.tint, required this.onTap});
+  final String tip;
+  final IconData icon;
+  final Color tint;
+  final VoidCallback onTap;
+
+  @override
+  State<_GlassIconButton> createState() => _GlassIconButtonState();
+}
+
+class _GlassIconButtonState extends State<_GlassIconButton> {
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(14);
+    return Tooltip(
+      message: widget.tip,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: _hover ? 1.08 : 1,
+            duration: const Duration(milliseconds: 140),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              decoration: BoxDecoration(
+                borderRadius: r,
+                boxShadow: [
+                  BoxShadow(
+                    color: (_hover ? widget.tint : sandInk).withValues(alpha: _hover ? 0.35 : 0.12),
+                    blurRadius: _hover ? 16 : 8,
+                    offset: Offset(0, _hover ? 5 : 2),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: r,
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      borderRadius: r,
+                      color: _hover ? widget.tint.withValues(alpha: 0.85) : Colors.white.withValues(alpha: 0.55),
+                      border: Border.all(color: Colors.white.withValues(alpha: _hover ? 0.9 : 0.7)),
+                    ),
+                    child: Icon(widget.icon, size: 16, color: _hover ? Colors.white : sandInk),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
