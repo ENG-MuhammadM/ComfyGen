@@ -63,6 +63,7 @@ class AppController extends ChangeNotifier {
 
   // Connection
   ComfyClient? _client;
+  ComfyClient? get client => _client;
   ConnectionStatus status = ConnectionStatus.notConfigured;
   String? connectionError;
   ServerInfo? serverInfo;
