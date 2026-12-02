@@ -203,8 +203,21 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Optional start image for image-to-video.
+  Uint8List? startImage;
+  String? startImageName;
+
+  void setStartImage(Uint8List? bytes, String? name) {
+    startImage = bytes;
+    startImageName = name;
+    _applyMode();
+    notifyListeners();
+  }
+
   void _applyMode() {
-    checkpoints = videoMode ? videoModels : imageModels;
+    checkpoints = videoMode
+        ? videoModels.where((m) => (recipeFor(m)?.needsImage ?? false) == (startImage != null)).toList()
+        : imageModels;
     final wanted = videoMode ? _videoModel : _imageModel;
     checkpoint = wanted != null && checkpoints.contains(wanted)
         ? wanted
@@ -338,6 +351,12 @@ class AppController extends ChangeNotifier {
           seed: seed,
           seconds: videoSeconds,
           megapixels: megapixels,
+          imageName: recipe.needsImage && startImage != null
+              ? await client.uploadImage(
+                  startImage!,
+                  'comfygen_${DateTime.now().millisecondsSinceEpoch}_${startImageName ?? 'start.png'}',
+                )
+              : null,
         );
       } else if (useCustomWorkflow) {
         workflow = patchCustomWorkflow(

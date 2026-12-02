@@ -1,3 +1,4 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,6 +53,64 @@ class _HomeScreenState extends State<HomeScreen> {
     c.generate(_prompt.text);
   }
 
+  Widget _startImagePicker(BuildContext context) {
+    final img = c.startImage;
+    return OutlinedButton(
+      onPressed: c.generating ? null : _pickStartImage,
+      style: OutlinedButton.styleFrom(padding: const EdgeInsets.all(8), alignment: Alignment.centerLeft),
+      child: Row(
+        children: [
+          if (img != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.memory(img, width: 56, height: 56, fit: BoxFit.cover, cacheWidth: 168),
+            )
+          else
+            const SizedBox(width: 56, height: 56, child: Icon(Icons.add_photo_alternate_outlined)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              img == null ? 'Start image (optional): animate a picture' : 'Image → Video from ${c.startImageName}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (img != null)
+            IconButton(
+              tooltip: 'Remove start image',
+              icon: const Icon(Icons.close),
+              onPressed: () => c.setStartImage(null, null),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickStartImage() async {
+    final options = <String, Future<void> Function()>{
+      if (c.selected != null && !c.selected!.isVideo)
+        'Use the current result': () async => c.setStartImage(c.selected!.bytes, c.selected!.filename),
+      'Choose a file…': () async {
+        final f = await openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(label: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp']),
+          ],
+        );
+        if (f != null) c.setStartImage(await f.readAsBytes(), f.name);
+      },
+    };
+    if (options.length == 1) return options.values.first();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final k in options.keys) ListTile(title: Text(k), onTap: () => Navigator.pop(ctx, k))],
+        ),
+      ),
+    );
+    if (choice != null) await options[choice]!();
+  }
+
   Future<void> _refreshModels() async {
     final before = {...c.imageModels, ...c.videoModels};
     final ok = await c.connect();
@@ -62,9 +121,11 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     final now = {...c.imageModels, ...c.videoModels};
     final added = now.difference(before).map(modelLabel).toList();
-    _toast(added.isEmpty
-        ? 'Models up to date: ${c.imageModels.length} image, ${c.videoModels.length} video'
-        : 'New: ${added.join(', ')}');
+    _toast(
+      added.isEmpty
+          ? 'Models up to date: ${c.imageModels.length} image, ${c.videoModels.length} video'
+          : 'New: ${added.join(', ')}',
+    );
   }
 
   void _toast(String msg) =>
@@ -281,6 +342,7 @@ class _HomeScreenState extends State<HomeScreen> {
               return 'Final resolution: $w × $h px';
             }(), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.outline)),
           ),
+          if (c.videoMode) ...[const SizedBox(height: 12), _startImagePicker(context)],
           if (c.videoMode) ...[
             const SizedBox(height: 12),
             TextFormField(
@@ -554,6 +616,15 @@ class _HomeScreenState extends State<HomeScreen> {
                   icon: const Icon(Icons.replay),
                   label: const Text('Reuse prompt'),
                 ),
+                if (!img.isVideo && c.videoModels.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      c.setVideoMode(true);
+                      c.setStartImage(img.bytes, img.filename);
+                    },
+                    icon: const Icon(Icons.movie_creation_outlined),
+                    label: const Text('Animate'),
+                  ),
                 if (img.seed != null)
                   OutlinedButton.icon(
                     onPressed: () {
