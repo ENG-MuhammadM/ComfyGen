@@ -440,14 +440,14 @@ class _HoverActionsState extends State<_HoverActions> {
                     _GlassIconButton(
                       tip: widget.pinned ? 'Unpin' : 'Pin',
                       icon: widget.pinned ? Icons.push_pin : Icons.push_pin_outlined,
-                      tint: accentOf(context),
+                      tint: sandAccent,
                       onTap: widget.onPin,
                     ),
                     const SizedBox(width: 6),
                     _GlassIconButton(
                       tip: 'Delete',
                       icon: Icons.delete_outline,
-                      tint: const Color(0xFFD64545),
+                      tint: deleteRed,
                       onTap: widget.onDelete,
                     ),
                   ],
@@ -517,9 +517,7 @@ class _GlassIconButtonState extends State<_GlassIconButton> {
                     padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
                       borderRadius: r,
-                      color: _hover
-                          ? widget.tint.withValues(alpha: 0.85)
-                          : Colors.white.withValues(alpha: isDark(context) ? 0.12 : 0.55),
+                      color: _hover ? widget.tint : Colors.white.withValues(alpha: isDark(context) ? 0.12 : 0.55),
                       border: Border.all(
                         color: Colors.white.withValues(alpha: isDark(context) ? 0.2 : (_hover ? 0.9 : 0.7)),
                       ),

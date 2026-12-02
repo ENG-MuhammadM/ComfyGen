@@ -264,9 +264,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _connectionChip(BuildContext context) {
     final (color, label) = switch (c.status) {
-      ConnectionStatus.connected => (Colors.green, 'Connected'),
-      ConnectionStatus.connecting => (Colors.orange, 'Connecting'),
-      ConnectionStatus.failed => (Colors.red, 'Offline'),
+      ConnectionStatus.connected => (goodOf(context), 'Connected'),
+      ConnectionStatus.connecting => (warningOf(context), 'Connecting'),
+      ConnectionStatus.failed => (Theme.of(context).colorScheme.error, 'Offline'),
       ConnectionStatus.notConfigured => (Colors.grey, 'Not set up'),
     };
     return TextButton.icon(
@@ -526,7 +526,7 @@ class _HomeScreenState extends State<HomeScreen> {
           height: 52,
           child: c.generating
               ? OutlinedButton.icon(onPressed: c.cancel, icon: const Icon(Icons.stop), label: const Text('Cancel'))
-              : FilledButton.icon(
+              : CreateButton(
                   onPressed: c.canGenerate && _prompt.text.trim().isNotEmpty ? _generate : null,
                   icon: const Icon(Icons.auto_awesome),
                   label: const Text('Generate', style: TextStyle(fontSize: 17)),

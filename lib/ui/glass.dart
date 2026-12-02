@@ -5,19 +5,19 @@ import 'package:material_ui/material_ui.dart';
 /// Sand Minimal palette (look 19).
 const sand = Color(0xFFEDE6DA);
 const _sandLight = sand;
-const sandPanel = Color(0xFFF7F3EC);
+const sandPanel = Color(0xFFF7F2EB);
 const _panelLight = sandPanel;
 const sandInk = Color(0xFF2B2620);
 const _inkLight = sandInk;
 const sandMuted = Color(0xFF8C806D);
-const sandAccent = Color(0xFFB08D57);
+const sandAccent = Color(0xFFA88452);
 
 /// Warm dark variant.
-const nightSand = Color(0xFF1C1814);
-const nightPanel = Color(0xFF29231D);
-const nightInk = Color(0xFFEDE6DA);
+const nightSand = Color(0xFF1F1B16);
+const nightPanel = Color(0xFF2E2821);
+const nightInk = Color(0xFFF1E9DC);
 const nightGlow = Color(0xFF3A2E22);
-const nightAccent = Color(0xFFD1AE72);
+const nightAccent = Color(0xFFC9A36B);
 
 bool isDark(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
 Color inkOf(BuildContext context) => isDark(context) ? nightInk : sandInk;
@@ -125,6 +125,45 @@ class Glass extends StatelessWidget {
             ),
             child: child,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Status colours shared with the Mac app.
+Color warningOf(BuildContext c) => isDark(c) ? const Color(0xFFF0B060) : const Color(0xFFA85405);
+Color goodOf(BuildContext c) => isDark(c) ? const Color(0xFF86CF93) : const Color(0xFF29733A);
+const deleteRed = Color(0xFFA6211A);
+
+/// The Create button: ink-to-gold gradient with white text, same in light and dark.
+class CreateButton extends StatelessWidget {
+  const CreateButton({super.key, required this.onPressed, required this.icon, required this.label});
+  final VoidCallback? onPressed;
+  final Widget icon;
+  final Widget label;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = onPressed != null;
+    return Opacity(
+      opacity: on ? 1 : 0.45,
+      child: DecoratedBox(
+        decoration: const ShapeDecoration(
+          shape: StadiumBorder(),
+          gradient: LinearGradient(colors: [Color(0xFF2B2620), Color(0xFFA88452)]),
+        ),
+        child: FilledButton.icon(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white,
+            shadowColor: Colors.transparent,
+          ),
+          icon: icon,
+          label: label,
         ),
       ),
     );
