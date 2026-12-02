@@ -447,18 +447,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final theme = Theme.of(context);
     Widget content;
     if (c.generating && !(c.browsing && c.selected != null)) {
-      content = Stack(
-        alignment: Alignment.center,
+      content = Column(
         children: [
-          if (c.preview != null)
-            Positioned.fill(child: Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true))
-          else if (c.selected != null)
-            Positioned.fill(
-              child: c.selected!.isVideo
-                  ? const SizedBox()
-                  : Opacity(opacity: 0.25, child: Image.memory(c.selected!.bytes, fit: BoxFit.contain)),
-            ),
+          Expanded(
+            child: c.preview != null
+                ? Image.memory(c.preview!, fit: BoxFit.contain, gaplessPlayback: true)
+                : c.selected != null && !c.selected!.isVideo
+                ? Image.memory(c.selected!.bytes, fit: BoxFit.contain)
+                : const SizedBox(),
+          ),
           Card(
+            margin: const EdgeInsets.all(12),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
               child: Column(
