@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import 'comfy_client.dart';
 import 'recipes.dart';
+import 'workflow.dart';
 
 /// A downloadable model file found on Hugging Face.
 class RemoteModelFile {
@@ -434,27 +435,21 @@ extension CatalogModelInfo on CatalogModel {
 
   String get section => base.isEmpty ? 'Other' : base;
 
-  /// Main models the app can't generate with yet (no tested setup and not a plain SD checkpoint).
+  /// Main models the app has no ready setup for (same rule as the Mac app).
   bool get noReadySetup {
-    if (!const {'checkpoint', 'diffusion_model', 'unclip'}.contains(typeLc)) return false;
+    if (!const {'checkpoint', 'diffusion_model', 'unclip', 'framepacki2v'}.contains(typeLc)) return false;
     final f = filename.toLowerCase();
     if (recipes.any((r) => r.requires.any((x) => x.toLowerCase().endsWith(':$f')))) return false;
-    if (typeLc == 'unclip') return true;
     final b = base.toLowerCase();
-    if (typeLc == 'checkpoint') {
-      // Plain SD 1.x / SDXL / SD3 checkpoints work with the built-in setup.
-      return !(b.contains('sd1') ||
-          b.contains('sdxl') ||
-          b.contains('sd3') ||
-          b.contains('sd 1') ||
-          b.contains('sd-xl') ||
-          f.contains('xl') ||
-          f.contains('v1-5') ||
-          f.contains('sd15') ||
-          f.contains('vega'));
+    if (typeLc == 'checkpoint' &&
+        isImageGenerationModel(filename) &&
+        (category == 'Image models' || category == 'Image editing') &&
+        !b.startsWith('stable cascade') &&
+        !b.contains('hunyuan')) {
+      return false;
     }
-    // Diffusion models: only Flux-style ones have a built-in setup.
-    return !(f.contains('flux') || b.contains('flux'));
+    if (typeLc == 'diffusion_model' && f.contains('flux1')) return false;
+    return true;
   }
 
   bool onServer(Map<String, List<String>> folders) {

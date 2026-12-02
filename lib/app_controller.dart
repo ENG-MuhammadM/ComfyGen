@@ -72,6 +72,7 @@ class AppController extends ChangeNotifier {
   ComfyClient? _client;
   ComfyClient? get client => _client;
   Set<String> serverFileNames = {};
+  ServerFiles serverFiles = ServerFiles();
   Map<String, List<String>> serverFolders = {};
   ConnectionStatus status = ConnectionStatus.notConfigured;
   String? connectionError;
@@ -180,7 +181,7 @@ class AppController extends ChangeNotifier {
         'upscale_models': results[8],
         'latent_upscale_models': results[9],
       };
-      final files = ServerFiles(
+      final files = serverFiles = ServerFiles(
         ckpt: results[0],
         unet: results[3],
         vae: results[4],
@@ -409,6 +410,7 @@ class AppController extends ChangeNotifier {
           assets: assets,
         );
       }
+      serverFiles.resolveNames(workflow);
       await for (final event in client.generate(workflow)) {
         switch (event) {
           case QueuedEvent():

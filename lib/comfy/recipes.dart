@@ -116,6 +116,37 @@ class ServerFiles {
     return list.any((f) => f == file || f.endsWith('/$file') || f.endsWith('\\$file'));
   }
 
+  /// Replaces loader file names with the server's own entry (which may sit in a subfolder).
+  void resolveNames(Map<String, dynamic> wf) {
+    const keys = {
+      'unet_name': 'unet',
+      'ckpt_name': 'ckpt',
+      'clip_name': 'clip',
+      'clip_name1': 'clip',
+      'clip_name2': 'clip',
+      'vae_name': 'vae',
+      'lora_name': 'lora',
+    };
+    for (final node in wf.values) {
+      final inputs = (node as Map)['inputs'];
+      if (inputs is! Map) continue;
+      keys.forEach((k, kind) {
+        final v = inputs[k];
+        if (v is! String) return;
+        final list = switch (kind) {
+          'ckpt' => ckpt,
+          'unet' => unet,
+          'clip' => clip,
+          'vae' => vae,
+          _ => lora,
+        };
+        if (list.contains(v)) return;
+        final hit = list.where((f) => f.endsWith('/$v') || f.endsWith('\\$v')).firstOrNull;
+        if (hit != null) inputs[k] = hit;
+      });
+    }
+  }
+
   /// Files used by any recipe (so they aren't listed again as plain checkpoints).
   static Set<String> usedBy(Iterable<Recipe> recipes) => {
     for (final r in recipes)
@@ -125,6 +156,32 @@ class ServerFiles {
 
 /// Tested on the user's server (ComfyUI 0.47, RTX 5090) on 2026-12-02.
 const recipes = <Recipe>[
+  Recipe(
+    id: 'pixart_sigma',
+    label: 'PixArt Sigma 1024  ·  fast',
+    requires: ['unet:PixArt-Sigma-XL-2-1024-MS.safetensors', 'clip:t5xxl_fp16.safetensors', 'vae:sdxl_vae.safetensors'],
+    steps: 20,
+    cfg: 4.5,
+    stepsAt: ['8.steps'],
+    cfgAt: ['8.cfg'],
+    negativeAt: '6.text',
+    json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"PixArt-Sigma-XL-2-1024-MS.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"t5xxl_fp16.safetensors","type":"pixart","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"sdxl_vae.safetensors"}},"5":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"6":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"7":{"class_type":"EmptyLatentImage","inputs":{"width":1024,"height":1024,"batch_size":1}},"8":{"class_type":"KSampler","inputs":{"model":["1",0],"seed":42,"steps":20,"cfg":4.5,"sampler_name":"euler","scheduler":"normal","positive":["5",0],"negative":["6",0],"latent_image":["7",0],"denoise":1.0}},"90":{"class_type":"VAEDecode","inputs":{"samples":["8",0],"vae":["3",0]}},"91":{"class_type":"SaveImage","inputs":{"images":["90",0],"filename_prefix":"ComfyGen"}}}',
+  ),
+  Recipe(
+    id: 'krea2_raw',
+    label: 'Krea 2 Raw  ·  detailed',
+    requires: [
+      'unet:krea2_raw_fp8_scaled.safetensors',
+      'clip:qwen3vl_4b_bf16.safetensors',
+      'vae:qwen_image_vae.safetensors',
+    ],
+    steps: 28,
+    cfg: 4.5,
+    stepsAt: ['8.steps'],
+    cfgAt: ['8.cfg'],
+    negativeAt: '6.text',
+    json: '{"1":{"class_type":"UNETLoader","inputs":{"unet_name":"krea2_raw_fp8_scaled.safetensors","weight_dtype":"default"}},"2":{"class_type":"CLIPLoader","inputs":{"clip_name":"qwen3vl_4b_bf16.safetensors","type":"krea2","device":"default"}},"3":{"class_type":"VAELoader","inputs":{"vae_name":"qwen_image_vae.safetensors"}},"5":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"6":{"class_type":"CLIPTextEncode","inputs":{"clip":["2",0],"text":""}},"7":{"class_type":"EmptyLatentImage","inputs":{"width":1024,"height":1024,"batch_size":1}},"8":{"class_type":"KSampler","inputs":{"model":["1",0],"seed":42,"steps":28,"cfg":4.5,"sampler_name":"euler","scheduler":"simple","positive":["5",0],"negative":["6",0],"latent_image":["7",0],"denoise":1.0}},"90":{"class_type":"VAEDecode","inputs":{"samples":["8",0],"vae":["3",0]}},"91":{"class_type":"SaveImage","inputs":{"images":["90",0],"filename_prefix":"ComfyGen"}}}',
+  ),
   Recipe(
     id: 'zimage_turbo',
     label: 'Z-Image Turbo  ·  fast, photoreal',
