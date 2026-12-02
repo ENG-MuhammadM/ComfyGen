@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../comfy/workflow.dart';
 import 'gallery_screen.dart';
+import 'glass.dart';
 import 'models_screen.dart';
 import 'save_image.dart';
 import 'video_view.dart';
@@ -152,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
         listenable: c,
         builder: (context, _) => Scaffold(
           appBar: AppBar(
-            title: const Text('ComfyGen'),
+            title: const Text('ComfyGen', style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.3)),
             actions: [
               _connectionChip(context),
               IconButton(
@@ -182,29 +183,57 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, box) {
                 final wide = box.maxWidth >= 860;
                 if (wide) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  final panel = c.sidePanelWidth.clamp(300.0, box.maxWidth - 360);
+                  return Stack(
                     children: [
-                      SizedBox(
-                        width: c.sidePanelWidth.clamp(300, box.maxWidth - 360),
-                        child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
-                      ),
-                      MouseRegion(
-                        cursor: SystemMouseCursors.resizeColumn,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragUpdate: (d) => c.setPanelWidth(c.sidePanelWidth + d.delta.dx),
-                          onHorizontalDragEnd: (_) => c.setPanelWidth(c.sidePanelWidth, save: true),
-                          child: const SizedBox(width: 9, child: VerticalDivider(width: 9, thickness: 1)),
+                      // Soft sand backdrop with a warm glow, so the glass has something to blur.
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: Alignment(0.6, -0.4),
+                              radius: 1.2,
+                              colors: [Color(0xFFF6EBD7), sand],
+                            ),
+                          ),
                         ),
                       ),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Expanded(child: _viewer(context)),
-                            _historyStrip(),
-                          ],
+                      Positioned(
+                        left: panel + 36,
+                        right: 20,
+                        top: 4,
+                        bottom: 128,
+                        child: ClipRRect(borderRadius: BorderRadius.circular(28), child: _viewer(context)),
+                      ),
+                      Positioned(
+                        left: 20,
+                        top: 4,
+                        bottom: 20,
+                        width: panel,
+                        child: Glass(
+                          child: SingleChildScrollView(padding: const EdgeInsets.all(20), child: _composer(context)),
                         ),
+                      ),
+                      Positioned(
+                        left: panel + 20,
+                        top: 4,
+                        bottom: 20,
+                        width: 16,
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.resizeColumn,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onHorizontalDragUpdate: (d) => c.setPanelWidth(c.sidePanelWidth + d.delta.dx),
+                            onHorizontalDragEnd: (_) => c.setPanelWidth(c.sidePanelWidth, save: true),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: panel + 36,
+                        right: 20,
+                        bottom: 20,
+                        height: 96,
+                        child: Glass(padding: const EdgeInsets.symmetric(horizontal: 8), child: _historyStrip()),
                       ),
                     ],
                   );
@@ -726,10 +755,10 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               decoration: BoxDecoration(
                 border: Border.all(color: isSel ? Theme.of(context).colorScheme.primary : Colors.transparent, width: 2),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(16),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(14),
                 child: img.isVideo
                     ? const SizedBox(width: 64, height: 64, child: Icon(Icons.movie_outlined))
                     : Image.memory(img.bytes, width: 64, height: 64, fit: BoxFit.cover, cacheWidth: 192),

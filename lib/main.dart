@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'app_controller.dart';
+import 'ui/glass.dart';
 import 'ui/home_screen.dart';
 
 Future<void> main() async {
@@ -18,14 +19,10 @@ class ComfyGenApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF6750A4);
     return MaterialApp(
       title: 'ComfyGen',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: seed)),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark),
-      ),
+      theme: sandTheme(),
       home: HomeScreen(controller: controller),
     );
   }
