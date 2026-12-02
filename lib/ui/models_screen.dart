@@ -9,7 +9,8 @@ import 'model_info_screen.dart';
 
 /// Find new models on Hugging Face and download them onto the ComfyUI server.
 class _HfBrowse extends StatefulWidget {
-  const _HfBrowse();
+  const _HfBrowse({required this.controller});
+  final AppController controller;
 
   @override
   State<_HfBrowse> createState() => _HfBrowseState();
@@ -50,7 +51,11 @@ class _HfBrowseState extends State<_HfBrowse> {
   }
 
   Future<void> _openRepo(RemoteRepo repo) async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ModelInfoScreen(repo: repo.id)));
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ModelInfoScreen(repo: repo.id, controller: widget.controller),
+      ),
+    );
     return;
     // ignore: dead_code
     await showModalBottomSheet(
@@ -81,8 +86,7 @@ class _HfBrowseState extends State<_HfBrowse> {
                   border: const OutlineInputBorder(),
                   prefixIcon: const Icon(Icons.search),
                   hintText: 'Search Hugging Face, e.g. "flux", "wan 2.2", "z-image"…',
-                  helperText:
-                      'Browse only. Downloads go through the "Download to server" tab, which ComfyUI-Manager allows.',
+                  helperText: 'Open a model to see its info and download its files to the server.',
                   suffixIcon: IconButton(icon: const Icon(Icons.arrow_forward), onPressed: _run),
                 ),
               ),
@@ -199,7 +203,7 @@ class ModelsScreen extends StatelessWidget {
       body: TabBarView(
         children: [
           _CatalogTab(controller: controller),
-          const _HfBrowse(),
+          _HfBrowse(controller: controller),
         ],
       ),
     ),
@@ -436,7 +440,7 @@ class _CatalogTabState extends State<_CatalogTab> {
             ? null
             : () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => ModelInfoScreen(repo: repo, title: m.name),
+                  builder: (_) => ModelInfoScreen(repo: repo, title: m.name, controller: widget.controller),
                 ),
               ),
       ),

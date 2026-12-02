@@ -44,6 +44,13 @@ class AppController extends ChangeNotifier {
 
   // Settings (persisted)
   String serverAddress = '';
+  String helperKey = '';
+
+  void setHelperKey(String k) {
+    helperKey = k.trim();
+    _prefs.setString('helperKey', helperKey);
+  }
+
   String? checkpoint;
   AspectChoice aspect = AspectChoice.square;
   String negativePrompt = '';
@@ -89,6 +96,7 @@ class AppController extends ChangeNotifier {
   Future<void> load() async {
     _prefs = await SharedPreferences.getInstance();
     serverAddress = _prefs.getString('server') ?? '';
+    helperKey = _prefs.getString('helperKey') ?? '';
     _imageModel = _prefs.getString('checkpoint');
     _videoModel = _prefs.getString('videoModel');
     videoMode = _prefs.getBool('videoMode') ?? false;

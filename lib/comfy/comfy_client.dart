@@ -359,6 +359,15 @@ class ComfyClient {
     return _tryJson(res.bodyBytes);
   }
 
+  /// Calls the ComfyGen download helper add-on. Returns (status code, decoded body).
+  Future<(int, dynamic)> helper(String path, String key, [Object? body]) async {
+    final headers = {'X-ComfyGen-Key': key, 'Content-Type': 'application/json'};
+    final res = body == null
+        ? await _http.get(_api(path), headers: headers).timeout(_timeout)
+        : await _http.post(_api(path), headers: headers, body: jsonEncode(body)).timeout(_timeout);
+    return (res.statusCode, _tryJson(res.bodyBytes));
+  }
+
   /// Stops the running job (and removes it from the queue if not started).
   Future<void> cancel() async {
     final id = _runningPromptId;

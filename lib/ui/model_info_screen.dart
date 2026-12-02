@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+
+import '../app_controller.dart';
+import '../comfy/model_store.dart';
 
 /// Finds "org/repo" in a Hugging Face URL, or null.
 String? hfRepoFrom(String? url) {
@@ -13,8 +17,9 @@ String? hfRepoFrom(String? url) {
 
 /// Model details inside the app: stats, files and the full model card.
 class ModelInfoScreen extends StatefulWidget {
-  const ModelInfoScreen({super.key, required this.repo, this.title});
+  const ModelInfoScreen({super.key, required this.repo, this.title, this.controller});
   final String repo;
+  final AppController? controller;
   final String? title;
 
   @override
@@ -25,6 +30,179 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
   Map<String, dynamic>? _info;
   String? _card;
   String? _error;
+  Map<String, Map> _jobs = {}; // file path -> job
+  Timer? _poll;
+
+  static const folders = [
+    'checkpoints',
+    'diffusion_models',
+    'text_encoders',
+    'vae',
+    'loras',
+    'clip_vision',
+    'upscale_models',
+    'latent_upscale_models',
+    'controlnet',
+    'model_patches',
+    'audio_encoders',
+    'embeddings',
+  ];
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  void _say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+
+  String? _helperProblem(int code, dynamic body) {
+    if (code == 401) return 'The helper key is wrong. Check it and try again.';
+    if (code == 404 || code == 405) {
+      return 'The ComfyGen download helper is not installed on the server yet.';
+    }
+    if (code >= 300) return body is Map && body['error'] != null ? '${body['error']}' : 'Server returned $code';
+    return null;
+  }
+
+  Future<String?> _askKey() async {
+    final c = TextEditingController(text: widget.controller!.helperKey);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Download helper key'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          obscureText: true,
+          decoration: const InputDecoration(helperText: 'The key set in the ComfyGen helper on the server.'),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _download(String path) async {
+    final ctl = widget.controller!;
+    final client = ctl.client;
+    if (client == null) return _say('Connect to the server first.');
+    if (ctl.helperKey.isEmpty) {
+      final k = await _askKey();
+      if (k == null || k.trim().isEmpty) return;
+      ctl.setHelperKey(k);
+    }
+    if (!mounted) return;
+    final guess = guessFolder(path);
+    final folder = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        var f = folders.contains(guess) ? guess : 'diffusion_models';
+        return StatefulBuilder(
+          builder: (ctx, set) => AlertDialog(
+            title: Text('Download ${path.split('/').last}'),
+            content: DropdownButtonFormField<String>(
+              initialValue: f,
+              decoration: const InputDecoration(labelText: 'Server folder (models/…)'),
+              items: [for (final x in folders) DropdownMenuItem(value: x, child: Text(x))],
+              onChanged: (v) => set(() => f = v ?? f),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, f), child: const Text('Download')),
+            ],
+          ),
+        );
+      },
+    );
+    if (folder == null) return;
+    try {
+      final (code, body) = await client.helper('/comfygen/download', ctl.helperKey, {
+        'repo': widget.repo,
+        'file': path,
+        'folder': folder,
+      });
+      final problem = _helperProblem(code, body);
+      if (problem != null) {
+        if (code == 401) ctl.setHelperKey('');
+        return _say(problem);
+      }
+      setState(() => _jobs[path] = body is Map ? body : {'state': 'waiting'});
+      _startPolling();
+    } catch (e) {
+      _say('Could not reach the server: $e');
+    }
+  }
+
+  void _startPolling() {
+    _poll ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+      final ctl = widget.controller!;
+      try {
+        final (code, body) = await ctl.client!.helper('/comfygen/status', ctl.helperKey);
+        if (code != 200 || body is! Map || !mounted) return;
+        final byId = {for (final j in (body['jobs'] as List? ?? const []).whereType<Map>()) j['id']: j};
+        final next = <String, Map>{};
+        _jobs.forEach((path, j) => next[path] = byId[j['id']] ?? j);
+        setState(() => _jobs = next);
+        if (next.values.every((j) => j['state'] == 'done' || j['state'] == 'failed')) {
+          _poll?.cancel();
+          _poll = null;
+          if (next.values.any((j) => j['state'] == 'done')) ctl.connect();
+        }
+      } catch (_) {}
+    });
+  }
+
+  Widget _fileTrailing(String path, String size) {
+    final j = _jobs[path];
+    if (widget.controller == null) return Text(size);
+    if (j == null) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(size),
+          const SizedBox(width: 8),
+          if (path.endsWith('.safetensors'))
+            IconButton(
+              tooltip: 'Download to server',
+              icon: const Icon(Icons.cloud_download_outlined),
+              onPressed: () => _download(path),
+            ),
+        ],
+      );
+    }
+    final state = '${j['state']}';
+    if (state == 'done') return const Chip(avatar: Icon(Icons.check, size: 16), label: Text('On server'));
+    if (state == 'failed') {
+      return Tooltip(
+        message: '${j['error'] ?? ''}',
+        child: TextButton.icon(
+          onPressed: () => _download(path),
+          icon: const Icon(Icons.error_outline),
+          label: const Text('Failed, retry'),
+        ),
+      );
+    }
+    final total = (j['total'] as num?) ?? 0;
+    final done = (j['done'] as num?) ?? 0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(width: 120, child: LinearProgressIndicator(value: total > 0 ? done / total : null)),
+        IconButton(
+          tooltip: 'Cancel',
+          icon: const Icon(Icons.close),
+          onPressed: () async {
+            final ctl = widget.controller!;
+            await ctl.client?.helper('/comfygen/cancel', ctl.helperKey, {'id': j['id']});
+          },
+        ),
+      ],
+    );
+  }
 
   @override
   void initState() {
@@ -68,6 +246,7 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
     final files = ((i?['siblings'] as List?) ?? const [])
         .whereType<Map>()
         .where((f) => RegExp(r'\.(safetensors|gguf|sft|ckpt|pth|bin)$').hasMatch('${f['rfilename']}'))
+        .where((f) => !RegExp(r'-\d{5}-of-\d{5}\.').hasMatch('${f['rfilename']}'))
         .toList();
     return Scaffold(
       appBar: AppBar(title: Text(widget.title ?? widget.repo)),
@@ -127,7 +306,10 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
                           dense: true,
                           leading: const Icon(Icons.insert_drive_file_outlined),
                           title: Text('${f['rfilename']}'),
-                          trailing: Text(_size(((f['lfs'] as Map?)?['size'] ?? f['size'] ?? 0) as num)),
+                          trailing: _fileTrailing(
+                            '${f['rfilename']}',
+                            _size(((f['lfs'] as Map?)?['size'] ?? f['size'] ?? 0) as num),
+                          ),
                         ),
                     ],
                     const Divider(height: 32),
