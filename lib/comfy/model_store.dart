@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -21,11 +22,173 @@ class RemoteModelFile {
 }
 
 class RemoteRepo {
-  RemoteRepo({required this.id, required this.downloads, required this.likes, this.lastModified});
+  RemoteRepo({
+    required this.id,
+    required this.downloads,
+    required this.likes,
+    this.lastModified,
+    this.pipelineTag,
+    this.tags = const [],
+    this.gated = false,
+    this.files = const [],
+  });
   final String id;
   final int downloads;
   final int likes;
   final DateTime? lastModified;
+  final String? pipelineTag;
+  final List<String> tags;
+  final bool gated;
+
+  /// File paths in the repo (from the search listing).
+  final List<String> files;
+
+  String get category => trendingCategory(this);
+  String get family => modelFamily('$id ${tags.join(' ')}');
+
+  /// Orange notes shown on the tile.
+  List<String> get notes => [
+    if (gated) 'Needs approval on Hugging Face before it can download',
+    if (category == 'LoRAs' && family != 'Other') 'LoRA for $family',
+  ];
+}
+
+/// Trending categories, in display order.
+const trendingCategories = [
+  'Image models',
+  'Image editing',
+  'Text to video',
+  'Image to video',
+  'Upscalers',
+  'LoRAs',
+  'Text encoders',
+  'VAEs',
+  'Other',
+  'Not ready for ComfyUI',
+];
+
+final _shard = RegExp(r'-\d{5}-of-\d{5}\.');
+
+/// Single-file weights ComfyUI can load directly.
+List<String> comfyFiles(List<String> files) =>
+    files.where((f) => f.endsWith('.safetensors') && !_shard.hasMatch(f)).toList();
+
+String trendingCategory(RemoteRepo r) {
+  final t = '${r.id} ${r.tags.join(' ')}'.toLowerCase();
+  final pipe = r.pipelineTag ?? '';
+  if (r.files.isNotEmpty && comfyFiles(r.files).isEmpty) return 'Not ready for ComfyUI';
+  if (t.contains('lora') || r.tags.contains('lora')) return 'LoRAs';
+  if (t.contains('upscal') || t.contains('esrgan') || t.contains('super-resolution')) return 'Upscalers';
+  if (pipe == 'image-to-video' || t.contains('i2v')) return 'Image to video';
+  if (pipe == 'text-to-video' || t.contains('t2v') || t.contains('video')) return 'Text to video';
+  if (pipe == 'image-to-image' || t.contains('edit') || t.contains('kontext')) return 'Image editing';
+  if (pipe == 'text-to-image' || t.contains('diffusion')) return 'Image models';
+  if (t.contains('text_encoder') || t.contains('t5xxl') || t.contains('umt5') || pipe == 'feature-extraction') {
+    return 'Text encoders';
+  }
+  if (RegExp(r'(^|[/_\- ])vae').hasMatch(t)) return 'VAEs';
+  return 'Other';
+}
+
+String modelFamily(String text) {
+  final t = text.toLowerCase();
+  const fams = [
+    ('flux.2', 'Flux 2'),
+    ('flux2', 'Flux 2'),
+    ('flux', 'Flux'),
+    ('wan2.2', 'Wan 2.2'),
+    ('wan2.1', 'Wan 2.1'),
+    ('wan', 'Wan'),
+    ('ltx', 'LTX Video'),
+    ('hunyuan', 'Hunyuan'),
+    ('qwen', 'Qwen Image'),
+    ('z-image', 'Z-Image'),
+    ('sdxl', 'SDXL'),
+    ('sd3', 'SD 3'),
+    ('stable-diffusion-3', 'SD 3'),
+    ('sd1.5', 'SD 1.5'),
+    ('sd15', 'SD 1.5'),
+    ('hidream', 'HiDream'),
+    ('cosmos', 'Cosmos'),
+    ('chroma', 'Chroma'),
+    ('minimax', 'MiniMax'),
+    ('pony', 'Pony'),
+    ('illustrious', 'Illustrious'),
+    ('lumina', 'Lumina'),
+  ];
+  for (final (k, v) in fams) {
+    if (t.contains(k)) return v;
+  }
+  return 'Other';
+}
+
+/// Picks the ComfyUI folder from a safetensors header (tensor names), or null if unknown.
+String? folderFromTensorNames(Iterable<String> keys) {
+  final k = keys.where((x) => x != '__metadata__').toList();
+  if (k.isEmpty) return null;
+  bool any(String s) => k.any((x) => x.contains(s));
+  if (any('lora_') || any('.lora.') || any('lora_A') || any('lora_down')) return 'loras';
+  if (any('model.diffusion_model.') && (any('first_stage_model.') || any('cond_stage_model.') || any('conditioner.'))) {
+    return 'checkpoints';
+  }
+  if (any('first_stage_model.') ||
+      k.every((x) => x.startsWith('encoder.') || x.startsWith('decoder.') || x.contains('quant_conv'))) {
+    return 'vae';
+  }
+  if (any('vision_model.') && !any('text_model.')) return 'clip_vision';
+  if (any('text_model.') ||
+      any('encoder.block.') ||
+      any('shared.weight') ||
+      any('model.layers.') ||
+      any('embed_tokens')) {
+    return 'text_encoders';
+  }
+  if (any('controlnet') || any('input_hint_block')) return 'controlnet';
+  if (any('double_blocks.') ||
+      any('single_blocks.') ||
+      any('transformer_blocks.') ||
+      any('blocks.0.') ||
+      any('joint_blocks.') ||
+      any('model.diffusion_model.') ||
+      any('layers.0.')) {
+    return 'diffusion_models';
+  }
+  if (any('conv_first') || any('body.0.') || any('model.0.weight')) return 'upscale_models';
+  return null;
+}
+
+/// Reads only the header of a safetensors file on Hugging Face and guesses its folder.
+Future<String?> detectFolder(String repo, String path, {http.Client? client}) async {
+  final c = client ?? http.Client();
+  final url = Uri.parse('https://huggingface.co/$repo/resolve/main/$path');
+  final head = await c.get(url, headers: {'Range': 'bytes=0-7'}).timeout(const Duration(seconds: 20));
+  if (head.statusCode != 206 && head.statusCode != 200) return null;
+  if (head.bodyBytes.length < 8) return null;
+  final len = ByteData.sublistView(Uint8List.fromList(head.bodyBytes.sublist(0, 8))).getUint64(0, Endian.little);
+  if (len <= 0 || len > 100 << 20) return null;
+  final body = await c.get(url, headers: {'Range': 'bytes=8-${7 + len}'}).timeout(const Duration(seconds: 60));
+  if (body.statusCode != 206 && body.statusCode != 200) return null;
+  final bytes = body.bodyBytes.length > len ? body.bodyBytes.sublist(8, 8 + len) : body.bodyBytes;
+  final json = jsonDecode(utf8.decode(bytes));
+  if (json is! Map) return null;
+  return folderFromTensorNames(json.keys.cast<String>());
+}
+
+/// Turns a raw download failure into a sentence a person can act on.
+String friendlyDownloadError(String raw) {
+  final r = raw.toLowerCase();
+  if (r.contains('404') || r.contains('not found')) {
+    return 'The download link is dead (the file is no longer at that address).';
+  }
+  if (r.contains('401') ||
+      r.contains('403') ||
+      r.contains('gated') ||
+      r.contains('unauthorized') ||
+      r.contains('forbidden')) {
+    return 'Hugging Face refused the download: this model needs sign-in or approval.';
+  }
+  if (r.contains('timeout') || r.contains('timed out')) return 'The download timed out. Try again.';
+  return raw;
 }
 
 /// ComfyUI model folders offered for downloads.
@@ -68,7 +231,7 @@ class ModelSearch {
       'sort': query.trim().isEmpty ? 'lastModified' : 'downloads',
       'direction': '-1',
       'limit': '40',
-      'full': 'false',
+      'full': 'true',
     };
     if (query.trim().isEmpty) {
       params['author'] = 'Comfy-Org';
@@ -87,6 +250,10 @@ class ModelSearch {
           downloads: (m['downloads'] as num?)?.toInt() ?? 0,
           likes: (m['likes'] as num?)?.toInt() ?? 0,
           lastModified: DateTime.tryParse('${m['lastModified'] ?? ''}'),
+          pipelineTag: m['pipeline_tag'] as String?,
+          tags: [for (final t in (m['tags'] as List? ?? const [])) '$t'],
+          gated: m['gated'] != null && m['gated'] != false,
+          files: [for (final f in (m['siblings'] as List? ?? const []).whereType<Map>()) '${f['rfilename']}'],
         ),
     ];
   }

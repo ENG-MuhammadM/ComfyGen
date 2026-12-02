@@ -50,6 +50,66 @@ class _HfBrowseState extends State<_HfBrowse> {
     }
   }
 
+  String _cat = 'All';
+
+  List<Widget> _groupedTiles(ThemeData theme) {
+    final repos = _repos ?? const <RemoteRepo>[];
+    final out = <Widget>[];
+    for (final c in trendingCategories) {
+      if (_cat != 'All' && _cat != c) continue;
+      final inCat = repos.where((r) => r.category == c).toList();
+      if (inCat.isEmpty) continue;
+      out.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(c, style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary)),
+        ),
+      );
+      if (c == 'Not ready for ComfyUI') {
+        out.add(
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Split into parts, GGUF, or no single ComfyUI file. These need extra steps to use.'),
+          ),
+        );
+      }
+      final fams = <String, List<RemoteRepo>>{};
+      for (final r in inCat) {
+        fams.putIfAbsent(r.family, () => []).add(r);
+      }
+      final names = fams.keys.toList()..sort((a, b) => a == 'Other' ? 1 : (b == 'Other' ? -1 : a.compareTo(b)));
+      for (final f in names) {
+        out.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 16, 0),
+            child: Text(f, style: theme.textTheme.labelLarge),
+          ),
+        );
+        for (final r in fams[f]!) {
+          out.add(
+            ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: Text(r.id),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${r.downloads} downloads · ${r.likes} likes'
+                    '${r.lastModified != null ? ' · updated ${r.lastModified!.toLocal().toString().split(' ').first}' : ''}',
+                  ),
+                  for (final n in r.notes) Text(n, style: const TextStyle(color: Colors.orange)),
+                ],
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _openRepo(r),
+            ),
+          );
+        }
+      }
+    }
+    return out;
+  }
+
   Future<void> _openRepo(RemoteRepo repo) async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -97,25 +157,27 @@ class _HfBrowseState extends State<_HfBrowse> {
                 padding: const EdgeInsets.all(16),
                 child: Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
               ),
-            Expanded(
-              child: ListView.separated(
-                itemCount: _repos?.length ?? 0,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, i) {
-                  final r = _repos![i];
-                  return ListTile(
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: Text(r.id),
-                    subtitle: Text(
-                      '${r.downloads} downloads · ${r.likes} likes'
-                      '${r.lastModified != null ? ' · updated ${r.lastModified!.toLocal().toString().split(' ').first}' : ''}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _openRepo(r),
-                  );
-                },
+            if (_repos != null)
+              SizedBox(
+                height: 48,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  children: [
+                    for (final c in ['All', ...trendingCategories])
+                      if (c == 'All' || _repos!.any((r) => r.category == c))
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(c == 'All' ? 'All' : '$c (${_repos!.where((r) => r.category == c).length})'),
+                            selected: _cat == c,
+                            onSelected: (_) => setState(() => _cat = c),
+                          ),
+                        ),
+                  ],
+                ),
               ),
-            ),
+            Expanded(child: ListView(children: _groupedTiles(theme))),
           ],
         ),
       ),
@@ -341,13 +403,13 @@ class _CatalogTabState extends State<_CatalogTab> {
               setState(() => _running.remove(m.filename));
               _toast('${m.name} is on your server. Model list refreshed.');
             } else {
-              setState(() => _running[m.filename] = 'Failed: $r');
+              setState(() => _running[m.filename] = 'Failed: ${friendlyDownloadError(r)}');
             }
           } catch (_) {}
         }),
       );
     } catch (e) {
-      setState(() => _running[m.filename] = 'Failed: $e');
+      setState(() => _running[m.filename] = 'Failed: ${friendlyDownloadError('$e')}');
     }
   }
 

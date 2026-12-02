@@ -96,23 +96,40 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
       ctl.setHelperKey(k);
     }
     if (!mounted) return;
-    final guess = guessFolder(path);
+    String? detected;
+    try {
+      detected = await detectFolder(widget.repo, path);
+    } catch (_) {}
+    if (!mounted) return;
     final folder = await showDialog<String>(
       context: context,
       builder: (ctx) {
-        var f = folders.contains(guess) ? guess : 'diffusion_models';
+        String? f = detected;
         return StatefulBuilder(
           builder: (ctx, set) => AlertDialog(
             title: Text('Download ${path.split('/').last}'),
-            content: DropdownButtonFormField<String>(
-              initialValue: f,
-              decoration: const InputDecoration(labelText: 'Server folder (models/…)'),
-              items: [for (final x in folders) DropdownMenuItem(value: x, child: Text(x))],
-              onChanged: (v) => set(() => f = v ?? f),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  detected != null
+                      ? 'Detected from the file itself: $detected'
+                      : 'No known folder: the app could not recognise this file. Pick one.',
+                  style: TextStyle(color: detected != null ? null : Colors.orange),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: f,
+                  decoration: const InputDecoration(labelText: 'Server folder (models/…)'),
+                  items: [for (final x in folders) DropdownMenuItem(value: x, child: Text(x))],
+                  onChanged: (v) => set(() => f = v ?? f),
+                ),
+              ],
             ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, f), child: const Text('Download')),
+              FilledButton(onPressed: f == null ? null : () => Navigator.pop(ctx, f), child: const Text('Download')),
             ],
           ),
         );
@@ -178,7 +195,7 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
     if (state == 'done') return const Chip(avatar: Icon(Icons.check, size: 16), label: Text('On server'));
     if (state == 'failed') {
       return Tooltip(
-        message: '${j['error'] ?? ''}',
+        message: friendlyDownloadError('${j['error'] ?? ''}'),
         child: TextButton.icon(
           onPressed: () => _download(path),
           icon: const Icon(Icons.error_outline),
@@ -301,6 +318,17 @@ class _ModelInfoScreenState extends State<ModelInfoScreen> {
                     if (files.isNotEmpty) ...[
                       const SizedBox(height: 20),
                       Text('Model files', style: theme.textTheme.titleMedium),
+                      if (((i['siblings'] as List?) ?? const []).any(
+                        (f) => RegExp(r'-\d{5}-of-\d{5}\.').hasMatch('${(f as Map)['rfilename']}'),
+                      ))
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4),
+                          child: Text(
+                            'The main model in this repo is split into parts. ComfyUI can\'t load split files, '
+                            'so those parts are hidden here.',
+                            style: TextStyle(color: Colors.orange),
+                          ),
+                        ),
                       for (final f in files)
                         ListTile(
                           dense: true,
