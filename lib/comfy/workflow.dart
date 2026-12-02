@@ -298,3 +298,17 @@ Object? _deepCopy(Object? v) {
   if (v is List) return v.map(_deepCopy).toList();
   return v;
 }
+
+/// False for files in the checkpoints folder that can't make images
+/// (segmentation, upscalers, detectors, controlnets, video, audio...).
+bool isImageGenerationModel(String name) {
+  final n = name.toLowerCase();
+  // Short names must stand alone (so "samaritan" is fine but "sam3" is not).
+  const words = ['sam', 'sam2', 'sam3', 'svd', 'wan', 'ltx', 'vae', 'yolo', 'face', 'depth', 'audio', 'video'];
+  const parts = [
+    'segment', 'upscale', 'esrgan', 'controlnet', 'clip_vision', 'clipvision', 'ip-adapter',
+    'ipadapter', 'inpaint', 'refiner', 'stable_audio', 'ace_step', 'gfpgan', 'codeformer', 'yolov',
+  ];
+  if (parts.any(n.contains)) return false;
+  return !words.any((w) => RegExp('(^|[^a-z])$w(\\d|[^a-z0-9]|\$)').hasMatch(n));
+}

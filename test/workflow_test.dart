@@ -83,4 +83,13 @@ void main() {
       validateApiWorkflow(flux);
     });
   });
+
+  test('filters non-image models', () {
+    for (final bad in ['sam3.pt', 'SAM3/sam3_hiera.safetensors', 'RealESRGAN_x4.pth', 'svd_xt.safetensors', 'wan2.1_t2v.safetensors']) {
+      expect(isImageGenerationModel(bad), isFalse, reason: bad);
+    }
+    for (final ok in ['sd_xl_base_1.0.safetensors', 'flux1-dev-fp8.safetensors', 'juggernautXL_v9.safetensors', 'samaritan3d.safetensors']) {
+      expect(isImageGenerationModel(ok), isTrue, reason: ok);
+    }
+  });
 }

@@ -92,7 +92,8 @@ class AppController extends ChangeNotifier {
         client.comboOptions('KSampler', 'sampler_name'),
         client.comboOptions('KSampler', 'scheduler'),
       ]);
-      checkpoints = results[0];
+      final usable = results[0].where(isImageGenerationModel).toList();
+      checkpoints = usable.isEmpty ? results[0] : usable;
       samplers = results[1];
       schedulers = results[2];
       if (checkpoint == null || !checkpoints.contains(checkpoint)) {
