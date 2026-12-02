@@ -69,7 +69,7 @@ class ModelPreset {
       );
     }
     if (has(['turbo', 'lightning', 'hyper', 'lcm'])) {
-      final xl = has(['xl', 'pony', 'illustrious']);
+      final xl = has(['xl', 'pony', 'illustrious', 'vega']);
       return ModelPreset(
         family: 'Fast (turbo/lightning)',
         baseSize: xl ? 1024 : 512,
@@ -89,7 +89,7 @@ class ModelPreset {
         scheduler: 'sgm_uniform',
       );
     }
-    if (has(['xl', 'pony', 'illustrious', 'noob', 'juggernaut', 'animagine', 'playground'])) {
+    if (has(['xl', 'pony', 'illustrious', 'noob', 'juggernaut', 'animagine', 'playground', 'vega'])) {
       return const ModelPreset(
         family: 'SDXL',
         baseSize: 1024,

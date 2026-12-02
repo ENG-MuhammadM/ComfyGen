@@ -580,15 +580,21 @@ class _CatalogTabState extends State<_CatalogTab> {
               ),
       ),
       title: Text(m.name),
-      subtitle: Text(
-        [
-          m.filename,
-          if (m.size.isNotEmpty) m.size,
-          if (req.needs.isNotEmpty) 'needs ${req.needs.length} more file${req.needs.length == 1 ? '' : 's'}',
-          ?req.note,
-          ?status,
-        ].join(' · '),
-        style: status != null && status.startsWith('Failed') ? TextStyle(color: theme.colorScheme.error) : null,
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            [
+              m.filename,
+              if (m.size.isNotEmpty) m.size,
+              if (req.needs.isNotEmpty) 'needs ${req.needs.length} more file${req.needs.length == 1 ? '' : 's'}',
+              ?req.note,
+              ?status,
+            ].join(' · '),
+            style: status != null && status.startsWith('Failed') ? TextStyle(color: theme.colorScheme.error) : null,
+          ),
+          if (m.noReadySetup) const Text('No ready setup in ComfyGen yet', style: TextStyle(color: Colors.orange)),
+        ],
       ),
       trailing: installed
           ? const Chip(label: Text('On server'), avatar: Icon(Icons.check, size: 16))
