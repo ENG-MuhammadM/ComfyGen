@@ -327,6 +327,32 @@ class ComfyClient {
     return result;
   }
 
+  /// Uploads an input image (for image-to-video). Returns the name to use in LoadImage.
+  Future<String> uploadImage(Uint8List bytes, String filename) async {
+    final req = http.MultipartRequest('POST', _api('/upload/image'))
+      ..fields['type'] = 'input'
+      ..fields['overwrite'] = 'true'
+      ..files.add(http.MultipartFile.fromBytes('image', bytes, filename: filename));
+    final res = await http.Response.fromStream(await _http.send(req).timeout(const Duration(seconds: 60)));
+    if (res.statusCode != 200) throw ComfyException('Image upload failed (HTTP ${res.statusCode})');
+    final body = jsonDecode(utf8.decode(res.bodyBytes)) as Map;
+    final name = '${body['name']}';
+    final sub = '${body['subfolder'] ?? ''}';
+    return sub.isEmpty ? name : '$sub/$name';
+  }
+
+  /// GET helper for other server APIs (e.g. ComfyUI-Manager).
+  Future<dynamic> getJson(String path) => _getJson(path);
+
+  /// POST JSON helper; returns decoded body (or raw text) and throws on HTTP errors.
+  Future<dynamic> postJson(String path, Object body) async {
+    final res = await _http
+        .post(_api(path), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
+        .timeout(_timeout);
+    if (res.statusCode >= 300) throw ComfyException('Server returned ${res.statusCode} for $path: ${res.body}');
+    return _tryJson(res.bodyBytes);
+  }
+
   /// Stops the running job (and removes it from the queue if not started).
   Future<void> cancel() async {
     final id = _runningPromptId;
